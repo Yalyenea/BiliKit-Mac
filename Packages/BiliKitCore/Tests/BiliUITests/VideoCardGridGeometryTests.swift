@@ -35,13 +35,13 @@ struct VideoCardGridGeometryTests {
     func itemSizeAndContentHeightPreservePopularGridContract() {
         let size = CardGridGeometry.video.itemSize(for: 1_080)
         #expect(size.width == 243)
-        #expect(size.height == 220)
-        #expect(CardGridGeometry.video.contentHeight(for: 1_080, itemCount: 50) == 3_220)
+        #expect(size.height == 203)
+        #expect(CardGridGeometry.video.contentHeight(for: 1_080, itemCount: 50) == 2_999)
         #expect(CardGridGeometry.video.contentHeight(for: 1_080, itemCount: 0) == 0)
         // 为悬浮页码条留出的高度只加在有内容时的末行下方。
         #expect(
             CardGridGeometry.video.contentHeight(for: 1_080, itemCount: 50, bottomInset: 60)
-                == 3_280
+                == 3_059
         )
     }
 
@@ -52,7 +52,7 @@ struct VideoCardGridGeometryTests {
         (width: 1_600, height: 1_000, count: 20),
         (width: 2_560, height: 1_440, count: 20),
         // 三整行之下只露出行间距：多画的第四行在视野外，不可见。
-        (width: 1_080, height: 720, count: 16),
+        (width: 1_080, height: 678, count: 16),
         // 高度不足一行仍画一行。
         (width: 1_080, height: 1, count: 4)
     ])
@@ -130,8 +130,8 @@ struct VideoCardGridGeometryTests {
     }
 
     @Test(arguments: [
-        (width: CGFloat(224), height: CGFloat(210)),
-        (width: 243, height: 220)
+        (width: CGFloat(224), height: CGFloat(193)),
+        (width: 243, height: 203)
     ])
     func cardHeightIsSixteenByNineCoverPlusTextArea(
         _ sample: (width: CGFloat, height: CGFloat)

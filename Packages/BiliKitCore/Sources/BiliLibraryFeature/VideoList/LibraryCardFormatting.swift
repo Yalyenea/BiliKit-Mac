@@ -16,8 +16,8 @@ enum LibraryCardFormatting {
         if duration > 0, progress >= duration {
             return finished(locale: locale)
         }
-        return "\(VideoDurationFormatting.string(seconds: progress))/"
-            + VideoDurationFormatting.string(seconds: duration)
+        return "\(VideoDurationFormatting.string(seconds: progress, locale: locale))/"
+            + VideoDurationFormatting.string(seconds: duration, locale: locale)
     }
 
     static func finished(locale: Locale = .current) -> String {

@@ -71,7 +71,7 @@ enum PlaybackRouteBenchmarkOperationError: Error {
 ///
 /// 进程唯一，由 `ProcessComposition` 构造；各窗口的播放引擎每次新 load 读取
 /// `playbackSourcePreference` 与两个开关。偏好经 `PlaybackSourcePreferenceStoring` 持久化；
-/// 测速状态与结果只在内存，设置窗口消失（`closeSettings()`）时清空，从不自动改选（见
+/// 最近一次完成的测速结果留在内存，新结果替换它；设置窗口消失（`closeSettings()`）或失去权限时清空（见
 /// docs/ARCHITECTURE.md「播放线路偏好与测速」）。不拥有样本发现与测速实现，
 /// 只持有构造时注入的闭包（生产实现用进程级测速 API client）。
 ///
@@ -219,7 +219,6 @@ final class AppSettingsModel {
         let pendingDiscoveryReset = discoveryResetTask
         generation = currentGeneration
         state = .findingSample
-        measurements = []
         task = Task { [weak self, discover, run] in
             do {
                 await pendingDiscoveryReset?.value

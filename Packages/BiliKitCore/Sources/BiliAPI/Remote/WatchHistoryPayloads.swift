@@ -168,7 +168,8 @@ struct WatchHistoryCursorPayload: Codable, Sendable {
 /// - `article`（专栏）：`oid` 是 cv 号，封面在 `covers`（`cover` 为空）；`article-list`（文集）的 `cid` 是上次读到的那一篇
 ///   的 cv 号，按那一篇专栏打开，ID 按文集（`article-list:` 加文集 ID）取，不与单独读过的同一篇相撞。cv 号或标题缺失时
 ///   跳过这一行。
-/// - `pgc`（番剧、影视，`badge` 是分类原文）、`cheese`（课程）、`live` 与其他：不可用条目，标题或观看时间缺失时跳过。
+/// - `pgc`（番剧、影视）：`oid` 是剧集 ID，`badge` 是分类原文；没有可定位的节目时显示为不可用。
+/// - `cheese`（课程）、`live` 与其他：不可用条目。标题或观看时间缺失时跳过。
 struct WatchHistoryItemPayload: Decodable, Sendable {
     let title: String?
     let cover: String?
@@ -223,8 +224,7 @@ struct WatchHistoryItemPayload: Decodable, Sendable {
             guard let cv = history.lastPageID else { return nil }
             return item(id: "article-list:\(history.oid ?? cv)", content: .article(cv: cv))
         case "pgc":
-            let label = badge.flatMap { $0.isEmpty ? nil : $0 }
-            return unavailable(.pgc(label: label))
+            return program()
         case "cheese":
             return unavailable(.course)
         default:
@@ -276,12 +276,46 @@ struct WatchHistoryItemPayload: Decodable, Sendable {
         item(id: "cv\(cv)", content: .article(cv: cv))
     }
 
-    private func unavailable(_ reason: LibraryItemUnavailability) -> WatchHistoryItem? {
-        let key = history.oid ?? viewedAt ?? 0
-        return item(id: "\(history.business):\(key)", content: .unavailable(reason))
+    private func program() -> WatchHistoryItem? {
+        let label = badge.flatMap { $0.isEmpty ? nil : $0 }
+        guard
+            let program = libraryProgram(
+                episodeID: history.oid,
+                bvid: history.bvid,
+                cid: history.cid?.value?.value,
+                label: label
+            )
+        else {
+            return unavailable(.pgc(label: label))
+        }
+        let duration = duration.flatMap { $0 > 0 ? $0 : nil }
+        let progress: Int?
+        switch program.reference {
+        case .episode, .archive(_, .some):
+            // 入口已定位具体剧集；已看完的负数标记不传给播放器，以免直接跳到片尾。
+            progress = self.progress.flatMap { seconds in
+                seconds > 0 ? min(seconds, duration ?? seconds) : nil
+            }
+        case .season, .archive(_, nil):
+            // 单凭作品或稿件身份打开时，随后解析出的剧集可能不是这条历史记录对应的那一集。
+            progress = nil
+        }
+        return item(
+            id: businessItemID,
+            content: .program(program, progressSeconds: progress, durationSeconds: duration)
+        )
     }
 
-    /// 专栏与不可用条目共用：标题与观看时间缺失时跳过；作者名为空时没有作者。
+    private func unavailable(_ reason: LibraryItemUnavailability) -> WatchHistoryItem? {
+        item(id: businessItemID, content: .unavailable(reason))
+    }
+
+    private var businessItemID: String {
+        let key = history.oid ?? viewedAt ?? 0
+        return "\(history.business):\(key)"
+    }
+
+    /// 节目、专栏与不可用条目共用：标题与观看时间缺失时跳过；作者名为空时没有作者。
     private func item(id: String, content: WatchHistoryContent) -> WatchHistoryItem? {
         guard let title, !title.isEmpty, let viewedAt, viewedAt > 0 else { return nil }
         let coverText = cover.flatMap { $0.isEmpty ? nil : $0 } ?? covers.first
@@ -312,7 +346,7 @@ struct WatchHistoryIdentityPayload: Decodable, Sendable {
     let business: String
     /// 观看设备 `dt`；缺失或形状不对时为 nil，不影响整条历史。
     let deviceType: LossyDecodable<FlexibleInt64>?
-    /// 稿件是上次看到的那一 P 的 CID，文集是上次读到的那一篇的 cv 号。
+    /// 视频是上次看到的那一 P 或剧集的 CID，文集是上次读到的那一篇的 cv 号。
     let cid: LossyDecodable<FlexibleInt64>?
     /// 稿件上次看到的分 P 序号（从 1 开始）。
     let page: LossyDecodable<FlexibleInt64>?

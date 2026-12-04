@@ -186,10 +186,17 @@ struct BiliAPIClientFavoritesTests {
         )
         #expect(
             page.items.map(\.unavailability) == [
-                nil, nil, .invalid, .invalid, .collection, .invalid, .audio,
-                .pgc(label: "电影"), .pgc(label: nil), .unsupported
+                nil, nil, .invalid, .invalid, .collection, .invalid, .audio, nil, nil, .unsupported
             ]
         )
+        #expect(
+            page.items.compactMap(\.program) == [
+                LibraryProgram(reference: .archive(bvid: "BV1FavF6", cid: 900_006), label: "电影"),
+                LibraryProgram(reference: .season(2), label: nil)
+            ]
+        )
+        #expect(page.items[7].videoAID == nil)
+        #expect(page.items[8].videoAID == 10_007)
         let first = page.items[0]
         #expect(first.title == "收藏 & 视频")
         #expect(first.coverURL?.scheme == "https")

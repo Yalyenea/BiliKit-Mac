@@ -147,8 +147,7 @@ enum NativeVideoCardSymbolRasterizer {
     }
 }
 
-/// 卡片封面：图片、占位、底部渐变、指标／时长文字与右上角的不可用原因角标都是同一视图里的持久 layer，
-/// 不用子视图与 SwiftUI。
+/// 卡片封面：图片、占位、底部渐变、指标／时长、观看进度与不可用角标共用同一视图的持久 layer。
 ///
 /// 不接收点击（`hitTest` 返回 nil），由卡片处理；图片由卡片经 `setImage` 设置。
 @MainActor
@@ -161,6 +160,17 @@ final class NativeVideoMergedCoverView: NSView {
     private static let iconTextSpacing: CGFloat = 4
     private static let metricSpacing: CGFloat = 10
     private static let trailingInset: CGFloat = 9
+    private static let progressHeight: CGFloat = 3
+    private static let progressBottomInset: CGFloat = 2
+    private static let progressBorderWidth: CGFloat = 0.5
+    private static let progressLinearColorSpace = CGColorSpace(name: CGColorSpace.linearSRGB)
+    /// 接近黑白对比度相等的亮度；较暗的系统强调色用浅轨，避免深灰或蓝色埋进封面底部渐变。
+    private static let progressContrastPivot: CGFloat = 0.18
+    /// 两种轨道都有衬边；填充与轨道的对比不依赖封面的内容。
+    private static let lightProgressTrack = NSColor.white.withAlphaComponent(0.82).cgColor
+    private static let darkProgressTrack = NSColor.black.withAlphaComponent(0.90).cgColor
+    private static let lightProgressBorder = NSColor.white.withAlphaComponent(0.46).cgColor
+    private static let darkProgressBorder = NSColor.black.withAlphaComponent(0.56).cgColor
     /// 不可用卡片封面暗层的不透明度：明显暗于可播放卡片，又仍看得出封面；调高封面几乎全黑，调低则与可播放
     /// 卡片难以区分。
     private static let dimmingAlpha: CGFloat = 0.55
@@ -200,6 +210,9 @@ final class NativeVideoMergedCoverView: NSView {
         alignmentMode: .right
     )
     private var trailingSize = NSSize.zero
+    /// 首次显示进度时才建轨道和填充层；卡片复用时保留图层、隐藏旧内容。
+    private var progressLayers: (track: CALayer, fill: CALayer)?
+    private var progressFraction: Double?
     /// 不可用卡片盖在图片、渐变与文字上的暗层；角标在它之上，原因始终可读。
     ///
     /// 不改图片层的透明度：那是淡入
@@ -278,10 +291,11 @@ final class NativeVideoMergedCoverView: NSView {
         fatalError("init(coder:) has not been implemented")
     }
 
-    /// `badgeText` 为 nil 或空时不显示角标；`isDimmed` 为 true 时整幅封面盖上暗层（不可用卡片）。
+    /// `progressFraction` 已由展示值校验；`isDimmed` 为 true 时整幅封面盖上暗层（不可用卡片）。
     func configure(
         metrics: [NativeVideoCardMetric],
         trailingText: String?,
+        progressFraction: Double? = nil,
         badgeText: String? = nil,
         isDimmed: Bool = false
     ) {
@@ -310,6 +324,7 @@ final class NativeVideoMergedCoverView: NSView {
         trailingTextLayer.string = trailingText ?? ""
         trailingTextLayer.isHidden = trailingText?.isEmpty ?? true
         trailingSize = integralSize(trailingCell.cellSize)
+        setProgress(progressFraction)
         setBadge(badgeText)
         refreshMetricIcons()
         needsLayout = true
@@ -331,6 +346,7 @@ final class NativeVideoMergedCoverView: NSView {
         trailingTextLayer.string = nil
         trailingTextLayer.isHidden = true
         trailingSize = .zero
+        setProgress(nil)
         setBadge(nil)
         dimmingLayer.isHidden = true
         setImage(nil, animated: false)
@@ -346,6 +362,7 @@ final class NativeVideoMergedCoverView: NSView {
         updateContentsScale()
         refreshPlaceholderImage()
         refreshMetricIcons()
+        refreshProgressColors()
         needsLayout = true
     }
 
@@ -361,6 +378,7 @@ final class NativeVideoMergedCoverView: NSView {
         layer?.backgroundColor = Self.backgroundColor.cgColor(for: effectiveAppearance)
         refreshPlaceholderImage()
         refreshMetricIcons()
+        refreshProgressColors()
     }
 
     override func layout() {
@@ -382,6 +400,7 @@ final class NativeVideoMergedCoverView: NSView {
             width: bounds.width,
             height: overlayHeight
         )
+        layoutProgress()
         let metricY = bounds.height - Self.metricBottomOffset
         var nextX = Self.leadingInset
         for index in 0..<metricCount {
@@ -435,6 +454,75 @@ final class NativeVideoMergedCoverView: NSView {
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    private func setProgress(_ fraction: Double?) {
+        guard fraction != progressFraction else { return }
+        let wasHidden = progressFraction == nil
+        progressFraction = fraction
+        guard fraction != nil else {
+            progressLayers?.track.isHidden = true
+            return
+        }
+        if progressLayers == nil {
+            let track = CALayer()
+            let fill = CALayer()
+            track.actions = Self.disabledLayerActions
+            fill.actions = Self.disabledLayerActions
+            track.cornerRadius = Self.progressHeight / 2
+            fill.cornerRadius = Self.progressHeight / 2
+            track.masksToBounds = true
+            track.borderWidth = Self.progressBorderWidth
+            track.addSublayer(fill)
+            layer?.insertSublayer(track, above: gradientLayer)
+            progressLayers = (track, fill)
+        }
+        if wasHidden { refreshProgressColors() }
+        layoutProgress()
+    }
+
+    private func layoutProgress() {
+        guard let progressLayers, let progressFraction else { return }
+        let width = bounds.width - Self.leadingInset - Self.trailingInset
+        let y = bounds.height - Self.progressBottomInset - Self.progressHeight
+        progressLayers.track.isHidden = width <= 0 || y < 0
+        guard !progressLayers.track.isHidden else { return }
+
+        progressLayers.track.frame = NSRect(
+            x: Self.leadingInset,
+            y: y,
+            width: width,
+            height: Self.progressHeight
+        )
+        progressLayers.fill.frame = NSRect(
+            x: 0,
+            y: 0,
+            width: width * progressFraction,
+            height: Self.progressHeight
+        )
+    }
+
+    private func refreshProgressColors() {
+        guard let progressLayers, progressFraction != nil else { return }
+        let accent = NSColor.controlAccentColor.cgColor(for: effectiveAppearance)
+        let linear = Self.progressLinearColorSpace.flatMap {
+            accent.converted(to: $0, intent: .relativeColorimetric, options: nil)?.components
+        }
+        let usesLightTrack =
+            linear.map {
+                $0.count >= 3
+                    && (0.2126 * $0[0] + 0.7152 * $0[1] + 0.0722 * $0[2])
+                        < Self.progressContrastPivot
+            } ?? false
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        progressLayers.fill.backgroundColor = accent
+        progressLayers.track.backgroundColor =
+            usesLightTrack ? Self.lightProgressTrack : Self.darkProgressTrack
+        progressLayers.track.borderColor =
+            usesLightTrack ? Self.darkProgressBorder : Self.lightProgressBorder
+        CATransaction.commit()
+    }
 
     private func setBadge(_ text: String?) {
         let text = text ?? ""

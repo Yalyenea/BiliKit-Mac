@@ -16,7 +16,7 @@ struct ChapterShelfInput {
 ///
 /// 当前章节只在 body 里读，跨章时只有这个分页重新求值。
 struct ChapterShelfContent: View {
-    private typealias Shelf = VideoCardShelfGeometry
+    @Environment(\.videoCardShelfGeometry) private var geometry
 
     let input: ChapterShelfInput
     let imageLoader: any NativeVideoImageLoading
@@ -44,7 +44,7 @@ struct ChapterShelfContent: View {
             fadesInOnCreation: fadesInOnCreation
         )
         .ignoresSafeArea(.container, edges: .horizontal)
-        .frame(height: Shelf.viewportHeight)
+        .frame(height: geometry.viewportHeight)
     }
 }
 

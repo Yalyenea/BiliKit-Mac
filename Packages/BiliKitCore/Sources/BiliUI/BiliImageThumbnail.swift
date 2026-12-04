@@ -39,6 +39,12 @@ public enum BiliImageThumbnail {
         /// 320pt 时略有模糊。网格与横排用同一尺寸，同一视频在两处请求同一地址、共用窗口图片缓存。
         package static let videoCover = cover(pointWidth: 320)
 
+        /// 竖版节目海报按 192pt 宽取 2x 缩略图；保持原海报构图，目录和搜索可命中同一图片缓存。
+        package static let programPoster = Size(width: 384, height: 576)
+
+        /// 海报网格按实际请求尺寸的比例排版，避免 CDN 裁剪后在卡片里再次裁剪。
+        package var aspectRatio: CGFloat { CGFloat(width) / CGFloat(height) }
+
         /// 显示宽度为 `pointWidth` 的 16:9 封面位；比视频卡片小得多的封面位（空间预览的投稿行）按自己的宽度取。
         package static func cover(pointWidth: CGFloat) -> Size {
             let width = Int((pointWidth * displayPixelScale).rounded(.up))

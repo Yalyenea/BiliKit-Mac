@@ -137,6 +137,43 @@ struct AccountCredentialTests {
     }
 
     @Test
+    func adHocDevelopmentUsesItsOwnTraditionalKeychainItem() throws {
+        let backend = KeychainAccountCredentialStore.Backend.select(
+            bundleID: "com.shiinayane.BiliKit.dev",
+            localDevelopmentSetting: "YES"
+        )
+        #expect(backend == .localDevelopment)
+        #expect(
+            KeychainAccountCredentialStore.Backend.select(
+                bundleID: "com.shiinayane.BiliKit",
+                localDevelopmentSetting: "YES"
+            ) == .dataProtection
+        )
+        #expect(
+            KeychainAccountCredentialStore.Backend.select(
+                bundleID: "com.shiinayane.BiliKit.dev",
+                localDevelopmentSetting: nil
+            ) == .dataProtection
+        )
+
+        let operations = RecordingKeychainOperations()
+        let store = KeychainAccountCredentialStore(operations: operations, backend: backend)
+        let credential = try makeFixtureCredential()
+        try store.save(credential)
+        #expect(try store.load() == credential)
+        let attributes = try #require(operations.lastAddAttributes)
+        #expect(
+            attributes[kSecAttrService as String] as? String
+                == "com.shiinayane.BiliKit.dev.web-auth"
+        )
+        #expect(attributes[kSecUseDataProtectionKeychain as String] as? Bool == false)
+        #expect(attributes[kSecAttrAccessible as String] == nil)
+
+        try store.delete()
+        #expect(try store.load() == nil)
+    }
+
+    @Test
     func keychainErrorsAreMappedWithoutExposingStoredData() throws {
         let unavailable = RecordingKeychainOperations(nextReadStatus: errSecMissingEntitlement)
         let unavailableStore = KeychainAccountCredentialStore(operations: unavailable)

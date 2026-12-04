@@ -6,7 +6,7 @@ import SwiftUI
 /// 观看历史来源的根视图：给资料库列表的共用根视图（`LibraryVideoListView`）提供历史的文案与卡片映射；登录门槛、
 /// 加载、刷新与网格的语义都在共用视图。
 ///
-/// 卡片按条目分为视频、专栏与不可用条目（网格拒绝激活）。点视频进入播放；点专栏按 cv 号交给 App 的链接路由
+/// 卡片按条目分为普通视频、番剧／影视、专栏与不可用条目（网格拒绝激活）。点视频或节目进入播放；点专栏按 cv 号交给 App 的链接路由
 /// （`CommentLinkTarget.article`，与正文里的 `read/cv` 链接同一条路：查出动态 ID 进阅读栏，查不到在浏览器中打开）。空态文字
 /// 随分类变化；有关键词而结果为空时，空态改为“没有找到符合的观看历史”并经会话清除搜索。分类分段（工具栏正中）与搜索框的宿主在 App。
 public struct WatchHistoryView: View {
@@ -19,6 +19,8 @@ public struct WatchHistoryView: View {
     private let gridHost: NativeVideoGridHostContext
     /// 选中一个视频：BV 号与列表给的第一个分 P 的 CID（没有时为 nil），后者交给播放页提前请求播放清单。
     private let onSelectVideo: (String, Int64?) -> Void
+    /// 把节目定位标识与上次观看的秒数交给 App。
+    private let onOpenProgram: LibraryProgramOpening
     /// 打开一个站内链接目标；专栏经它打开。
     private let onOpenLink: OpenLink
     private let onPresentAuthentication: () -> Void
@@ -30,6 +32,7 @@ public struct WatchHistoryView: View {
         accountState: AccountPresentationState,
         gridHost: NativeVideoGridHostContext,
         onSelectVideo: @escaping (String, Int64?) -> Void,
+        onOpenProgram: @escaping LibraryProgramOpening,
         onOpenLink: @escaping OpenLink,
         onPresentAuthentication: @escaping () -> Void,
         categoryControl: AnyView
@@ -38,6 +41,7 @@ public struct WatchHistoryView: View {
         self.accountState = accountState
         self.gridHost = gridHost
         self.onSelectVideo = onSelectVideo
+        self.onOpenProgram = onOpenProgram
         self.onOpenLink = onOpenLink
         self.onPresentAuthentication = onPresentAuthentication
         self.categoryControl = categoryControl
@@ -64,6 +68,8 @@ public struct WatchHistoryView: View {
         switch item.content {
         case .video(let bvid, _, _, let firstPageCID):
             onSelectVideo(bvid, firstPageCID)
+        case .program(let program, let progressSeconds, _):
+            onOpenProgram(program.reference, progressSeconds)
         case .article(let cv):
             onOpenLink(.article(cv: cv))
         case .unavailable:

@@ -52,6 +52,7 @@ struct VideoDetailLifecycleTests {
                         accountID: { nil }
                     ),
                     onRetry: {},
+                    onSelectIntent: { _ in },
                     relatedImageLoader: NoImageCardLoader()
                 ) {
                     EmptyView()

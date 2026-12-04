@@ -223,7 +223,14 @@ enum DynamicEmbedLayout: Equatable {
                 layout: layout
             )
         case .video:
-            return .video(frame: CGRect(x: 0, y: y, width: width, height: Geometry.videoHeight))
+            return .video(
+                frame: CGRect(
+                    x: 0,
+                    y: y,
+                    width: width,
+                    height: Geometry.videoLayout(for: width).height
+                )
+            )
         case .browserOnly:
             return .browserOnly(
                 frame: CGRect(x: 0, y: y, width: width, height: Geometry.browserOnlyHeight)

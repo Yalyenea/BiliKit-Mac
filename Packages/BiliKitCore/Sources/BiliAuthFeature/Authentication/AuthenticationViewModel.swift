@@ -94,10 +94,25 @@ public final class AuthenticationViewModel {
         retryAction == .login
     }
 
+    var statusTitle: String {
+        AuthenticationStatusText.title(for: state, operation: retryAction)
+    }
+
+    var statusAnnouncement: String? {
+        AuthenticationStatusText.announcement(for: state, operation: retryAction)
+    }
+
+    func failureDetail(for failure: AuthenticationFailure) -> String {
+        AuthenticationStatusText.detail(for: failure, operation: retryAction)
+    }
+
     public var retryButtonTitle: String {
-        retryAction == .logout
-            ? AuthFeatureStrings.localized("重试退出")
-            : AuthFeatureStrings.localized("重试")
+        if state == .expired { return AuthFeatureStrings.localized("重新生成二维码") }
+        return switch retryAction {
+        case .restore: AuthFeatureStrings.localized("重新检查登录状态")
+        case .login: AuthFeatureStrings.localized("重新生成二维码")
+        case .logout: AuthFeatureStrings.localized("重试退出")
+        }
     }
 
     public var canClearLocalCredentials: Bool {
@@ -127,7 +142,7 @@ public final class AuthenticationViewModel {
     /// 启动恢复只发起一次；`revalidate` 等显式复核也会置位，之后 `restoreIfNeeded` 不再重复恢复。
     @ObservationIgnored private var didStartInitialRestore = false
     /// 最近一次操作的类型：决定重试走恢复、登录还是登出，以及失败页是否提供取消与清除本机登录状态。
-    @ObservationIgnored private var retryAction: RetryAction = .login
+    @ObservationIgnored private var retryAction: AuthenticationOperation = .login
 
     public convenience init(
         service: any AuthenticationServicing,
@@ -378,7 +393,8 @@ public final class AuthenticationViewModel {
     }
 }
 
-private enum RetryAction {
+/// 当前账号操作的意图，供模型选择重试路径与呈现对应的失败文案。
+enum AuthenticationOperation {
     case restore
     case login
     case logout

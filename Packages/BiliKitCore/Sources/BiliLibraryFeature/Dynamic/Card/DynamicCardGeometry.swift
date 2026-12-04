@@ -44,12 +44,16 @@ enum DynamicCardGeometry {
     static let longBadgePadding: CGFloat = 4
     static let longBadgeFontSize: CGFloat = 10
 
-    /// 内嵌视频卡：16:9 封面宽 200、高 113，标题与数据排在封面右侧。
-    static let videoCoverWidth: CGFloat = 200
-    static let videoHeight: CGFloat = 113
+    /// 宽窗的封面上限；长标题随窗口加宽获得更多空间，封面不会把排版再撑高。
+    private static let maximumVideoCoverWidth: CGFloat = 200
+    private static let videoCoverAspectRatio: CGFloat = 16 / 9
     static let videoTextInset: CGFloat = 12
     static let videoTitleLines = 2
-    static let videoStatsHeight: CGFloat = 18
+    private static let videoTitleHeight = ceil(
+        videoTitleFont.boundingRectForFont.height * CGFloat(videoTitleLines)
+    )
+    private static let videoStatsHeight: CGFloat = 18
+    private static let videoTextRowSpacing: CGFloat = 4
     static let videoBadgeInset: CGFloat = 6
     static let embedCornerRadius: CGFloat = 8
 
@@ -76,4 +80,43 @@ enum DynamicCardGeometry {
     static var forwardAuthorFont: NSFont { .systemFont(ofSize: 13, weight: .medium) }
     static var forwardMessageFont: NSFont { .systemFont(ofSize: 13) }
     static var footerFont: NSFont { .preferredFont(forTextStyle: .callout) }
+
+    /// 内嵌视频卡自身坐标里的封面、标题和统计栏，供宿主测高及视图排版共用。
+    struct VideoLayout {
+        let height: CGFloat
+        let cover: CGRect
+        let title: CGRect
+        let stats: CGRect
+    }
+
+    /// 窄窗把至少一半可用空间留给文字，封面保持 16:9。
+    ///
+    /// 行高也要容下标题和统计；图片比这两行短时，把它居中在同一行里。
+    static func videoLayout(for width: CGFloat) -> VideoLayout {
+        let textInsets = videoTextInset * 2
+        let coverWidth = min(maximumVideoCoverWidth, max(0, floor((width - textInsets) / 2)))
+        let coverHeight = ceil(coverWidth / videoCoverAspectRatio)
+        let height = max(
+            coverHeight,
+            videoTitleHeight + videoTextRowSpacing + videoStatsHeight + textInsets
+        )
+        let textX = coverWidth + videoTextInset
+        let textWidth = max(0, width - coverWidth - textInsets)
+        return VideoLayout(
+            height: height,
+            cover: CGRect(
+                x: 0,
+                y: floor((height - coverHeight) / 2),
+                width: coverWidth,
+                height: coverHeight
+            ),
+            title: CGRect(x: textX, y: videoTextInset, width: textWidth, height: videoTitleHeight),
+            stats: CGRect(
+                x: textX,
+                y: height - videoTextInset - videoStatsHeight,
+                width: textWidth,
+                height: videoStatsHeight
+            )
+        )
+    }
 }

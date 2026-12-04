@@ -11,8 +11,8 @@ public enum WatchLaterProgress: Sendable, Equatable {
 
 /// 稍后再看（`/x/v2/history/toview/web`）里的一条视频，由 BiliAPI 的 `WatchLaterItemPayload` 映射产生。
 ///
-/// 没有可用 BVID 的分组占位行在映射时丢弃，不会成为条目。可以播放的条目标题、作者、时长与加入时间都齐全；
-/// 只有不可用条目（`unavailability` 非 nil）可能缺这些字段，缺失时为 nil，由界面省略或给占位。
+/// 没有可用 BVID 的分组占位行在映射时丢弃。普通视频的标题、作者、时长与加入时间都齐全；
+/// 番剧、影视与不可用条目缺这些字段时为 nil，由界面省略或给占位。
 public struct WatchLaterItem: Identifiable, Sendable, Equatable {
     public var id: String { bvid }
 
@@ -24,8 +24,9 @@ public struct WatchLaterItem: Identifiable, Sendable, Equatable {
     public let progress: WatchLaterProgress
     /// 加入稍后再看的时间。
     public let addedAt: Date?
-    /// nil 表示可以进入播放。
+    /// nil 表示可以进入播放，由 `program` 区分番剧／影视与普通视频。
     public let unavailability: LibraryItemUnavailability?
+    public let program: LibraryProgram?
     /// 列表给出的第一个分 P 的 CID，只作提前请求播放清单的提示（见 docs/ARCHITECTURE.md「播放页布局」）。
     public let firstPageCID: Int64?
 
@@ -38,7 +39,8 @@ public struct WatchLaterItem: Identifiable, Sendable, Equatable {
         progress: WatchLaterProgress,
         addedAt: Date?,
         unavailability: LibraryItemUnavailability? = nil,
-        firstPageCID: Int64? = nil
+        firstPageCID: Int64? = nil,
+        program: LibraryProgram? = nil
     ) {
         self.bvid = bvid
         self.title = title
@@ -49,5 +51,6 @@ public struct WatchLaterItem: Identifiable, Sendable, Equatable {
         self.addedAt = addedAt
         self.unavailability = unavailability
         self.firstPageCID = firstPageCID
+        self.program = program
     }
 }

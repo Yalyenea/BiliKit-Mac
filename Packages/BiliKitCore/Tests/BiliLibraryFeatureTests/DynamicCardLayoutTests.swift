@@ -119,6 +119,38 @@ struct DynamicCardLayoutTests {
         }
     }
 
+    @Test
+    func aNarrowDetailKeepsRoomForTheForwardedVideoTitle() throws {
+        let rendering = makeDynamicCardRendering()
+        let presentation = DynamicCardPresentation(
+            item: try DynamicCardFixture.forwardWithVideo.item(),
+            isDetail: true
+        )
+        // 最小宽度窗口展开评论侧栏后，卡片还要扣除单列网格边距。
+        let width: CGFloat = 320
+        let layout = rendering.layout(of: presentation, width: width)
+        let card = Self.layOut(
+            presentation,
+            width: width,
+            height: layout.height,
+            rendering: rendering
+        )
+        let video = try #require(
+            Self.visibleDescendants(of: card).compactMap { $0 as? DynamicCardVideoView }.first
+        )
+        let cover = try #require(
+            video.subviews.compactMap { $0 as? NativeVideoLayerImageView }.first
+        )
+        let title = try #require(
+            video.subviews.compactMap { $0 as? NSTextField }.first {
+                $0.stringValue.hasPrefix("一个视频的标题")
+            }
+        )
+
+        #expect(title.frame.width >= cover.frame.width)
+        #expect(abs(cover.frame.height - cover.frame.width * 9 / 16) <= 1)
+    }
+
     private static func context(_ rendering: DynamicCardRendering) -> DynamicCardContext {
         DynamicCardContext(
             rendering: rendering,

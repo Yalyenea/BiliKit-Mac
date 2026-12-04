@@ -39,9 +39,8 @@ struct WatchLaterPayload: Decodable, Sendable {
 /// 稍后再看的一行，映射为 `WatchLaterItem`。
 ///
 /// 字段在解码时都按可缺省处理：`aid <= 0` 或 BVID 不合规的行是没有可用 BVID 的分组占位行，映射时丢弃（返回
-/// nil），不让整页失败。可播放的行标题、作者、加入时间或时长不合规时整页失败；不可用的行（判定与先后见
-/// `unavailability`）本来就打不开，接口常给不全，缺标题、作者、加入时间或时长时留空由卡片省略，不让整页失败。只带
-/// `redirect_url` 而不属于这三类的条目按普通视频处理。
+/// nil），不让整页失败。普通视频的标题、作者、加入时间或时长不合规时整页失败；番剧、影视及不可用行的这些字段
+/// 缺失时由卡片省略。只带 `redirect_url` 的条目按接口标记分类。
 struct WatchLaterItemPayload: Decodable, Sendable {
     let aid: Int64?
     let bvid: String?
@@ -56,9 +55,10 @@ struct WatchLaterItemPayload: Decodable, Sendable {
     let pgcLabel: String?
     let isPUGV: Bool?
     let cid: Int64?
+    let bangumi: LibraryProgramPayload?
 
     private enum CodingKeys: String, CodingKey {
-        case aid, bvid, title, duration, owner, progress, state
+        case aid, bvid, title, duration, owner, progress, state, bangumi
         case cover = "pic"
         case addedAt = "add_at"
         case isPGC = "is_pgc"
@@ -82,12 +82,29 @@ struct WatchLaterItemPayload: Decodable, Sendable {
         pgcLabel = container.decodeLossyIfPresent(String.self, forKey: .pgcLabel)
         isPUGV = container.decodeLossyBool(forKey: .isPUGV)
         cid = container.decodeLossyIfPresent(Int64.self, forKey: .cid)
+        bangumi = container.decodeLossyIfPresent(LibraryProgramPayload.self, forKey: .bangumi)
     }
 
     func model() throws -> WatchLaterItem? {
         guard let aid, aid > 0, let bvid, BVID.isValid(bvid) else { return nil }
-        if let unavailability {
-            return unavailableModel(bvid: bvid, unavailability: unavailability)
+        if let reason = fallbackUnavailability {
+            let program: LibraryProgram? =
+                if case .pgc(let label) = reason {
+                    libraryProgram(
+                        episodeID: bangumi?.episodeID,
+                        seasonID: bangumi?.seasonID,
+                        bvid: bvid,
+                        cid: cid,
+                        label: label
+                    )
+                } else {
+                    nil
+                }
+            return supplementalModel(
+                bvid: bvid,
+                unavailability: program == nil ? reason : nil,
+                program: program
+            )
         }
         guard let title, !title.isEmpty,
             let owner, let ownerName = owner.name, !ownerName.isEmpty,
@@ -114,10 +131,11 @@ struct WatchLaterItemPayload: Decodable, Sendable {
         )
     }
 
-    /// 不可用行的宽松映射：缺失或不合规的标题、作者、加入时间与时长都留空。
-    private func unavailableModel(
+    /// 节目与不可用行的宽松映射：缺失或不合规的标题、作者、加入时间与时长都留空。
+    private func supplementalModel(
         bvid: String,
-        unavailability: LibraryItemUnavailability
+        unavailability: LibraryItemUnavailability?,
+        program: LibraryProgram?
     ) -> WatchLaterItem {
         let owner: VideoOwner? =
             if let owner, let name = owner.name, !name.isEmpty, let mid = owner.mid, mid >= 0 {
@@ -125,7 +143,7 @@ struct WatchLaterItemPayload: Decodable, Sendable {
             } else {
                 nil
             }
-        // 不可用行的时长常为 0 或缺失，都按未知处理、不显示。
+        // 这些行的时长常为 0 或缺失，都按未知处理。
         let duration = duration.flatMap { $0 > 0 ? $0 : nil }
         return WatchLaterItem(
             bvid: bvid,
@@ -137,14 +155,15 @@ struct WatchLaterItemPayload: Decodable, Sendable {
             addedAt: addedAt.flatMap {
                 $0 > 0 ? Date(timeIntervalSince1970: TimeInterval($0)) : nil
             },
-            unavailability: unavailability
+            unavailability: unavailability,
+            program: program
         )
     }
 
-    /// 已失效优先：失效的番剧或课程同样无法打开，“已失效”比分类更准确；其次番剧与影视，最后课程。
+    /// 失效优先，节目即使有定位标识也不能打开；其次识别番剧与影视（没有定位标识时显示分类），最后课程。
     ///
     /// 充电专属不算不可用，由播放页处理。
-    var unavailability: LibraryItemUnavailability? {
+    private var fallbackUnavailability: LibraryItemUnavailability? {
         if let state, state < 0 {
             return .invalid
         }

@@ -288,15 +288,16 @@ public final class FavoriteFolderViewModel: AccountRevalidationParticipant {
         _ = replaceDisplayedItems(items, of: content, totalCountDelta: 1)
     }
 
-    /// 写入成功时，显示的仍是这次乐观移除之后的内容：没有被整体替换过，也没有在途的读取。
+    /// 写入成功后判断乐观移除能否独立呈现新的收藏夹状态。
     ///
-    /// 期间落地的刷新或翻页带回的是写入前的快照，在途的读取也可能如此；这两种情况都要让效果路由按“未在本地改过”处理、
-    /// 重读一次，否则服务端已删除的条目会一直显示。
+    /// 内容被替换过或有读取在途时，效果路由重读取服务端新状态。清空非首页的末页时，乐观移除保留了原页数；
+    /// 同样交给效果路由重读，由分页规则返回可用页。
     public func stillShowsRemoval(_ removal: FavoriteFolderRemoval) -> Bool {
         guard removal.contentGeneration == contentGeneration, !isRefreshing,
-            case .loaded = paging.phase
+            case .loaded(let page, let content) = paging.phase
         else { return false }
-        return true
+        let emptiedLastPage = page > 1 && page == paging.pageCount && content.items.isEmpty
+        return !emptiedLastPage
     }
 
     /// 收藏夹 `folderIDs` 在服务端的内容被别处的写入改变了（「收藏到…」面板、另一窗口）。

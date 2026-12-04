@@ -6,8 +6,10 @@ import Testing
 
 @testable import BiliAPI
 
-/// 固定搜索各分类的请求与映射契约：综合只发查询词与页码、置顶用户只取第一页、只留视频与用户模块；专栏与用户按分类带
-/// `search_type` 与排序参数；没有结果时缺 `result` 字段也是空页，映射失败的条目丢弃而不让整页失败。
+/// 固定各搜索分类的请求与映射契约。
+///
+/// 综合只发查询词与页码，置顶用户只取第一页；专栏与用户按分类带 `search_type` 与排序参数，番剧与影视分开分页并打开真实季度。
+/// 没有结果时缺 `result` 字段也是空页。
 struct BiliAPIClientSearchTests {
     @Test(arguments: [1, 2])
     func allSearchSendsOnlyKeywordAndPageAndTakesTopUsersFromFirstPage(page: Int) async throws {
@@ -42,6 +44,50 @@ struct BiliAPIClientSearchTests {
         } else {
             #expect(topUsers.isEmpty)
         }
+    }
+
+    @Test(
+        arguments: [
+            (ProgramSearchScope.animation, "media_bangumi"),
+            (.filmAndTelevision, "media_ft")
+        ]
+    )
+    func programSearchUsesTheScopeAndOpensThePGCSeason(
+        scope: ProgramSearchScope,
+        searchType: String
+    ) async throws {
+        let transport = StubTransport(
+            responses: [
+                jsonResponse(
+                    """
+                    {"code":0,"data":{"page":2,"pagesize":20,"numResults":28,"numPages":2,"result":[
+                      {"season_id":40001,"pgc_season_id":17,"title":"<em>甲</em> &amp; 乙",
+                       \
+                    "cover":"http://i0.hdslb.com/bfs/cover.png","index_show":"全6集","season_type_name":"纪录片"},
+                      {"season_id":40002,"pgc_season_id":0,"title":"没有季度"}
+                    ]}}
+                    """
+                )
+            ],
+            answersWBINavOnce: true
+        )
+        let client = BiliAPIClient(transport: transport, timestampProvider: { 1_700_000_000 })
+
+        let result = try await client.search(
+            request: SearchRequest(criteria: .program(query: "测试", scope: scope), page: 2)
+        )
+
+        let request = try #require(transport.businessRequests().first)
+        #expect(queryItems(request)["search_type"] == searchType)
+        #expect(queryItems(request)["page"] == "2")
+        #expect(result.pageNumber == 2)
+        guard case .programs(let items) = result.results else {
+            Issue.record("节目搜索应返回海报")
+            return
+        }
+        #expect(items.map(\.reference) == [.season(17)])
+        #expect(items.first?.title == "甲 & 乙")
+        #expect(items.first?.coverURL?.scheme == "https")
     }
 
     @Test(

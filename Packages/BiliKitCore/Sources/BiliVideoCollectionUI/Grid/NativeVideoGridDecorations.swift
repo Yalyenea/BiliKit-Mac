@@ -18,7 +18,7 @@ package struct NativeVideoGridTopAccessory {
 
 /// 网格可选的装饰：内容顶部的附加视图与右下角的「返回顶部」。
 ///
-/// 整页空间页两样都用；搜索的综合只用顶部附加视图放置顶用户，其他来源页都不用。
+/// 整页空间页和综合搜索可同时提供两样；首页推荐、热门与其他原生结果网格只提供回顶。
 package struct NativeVideoGridDecorations {
     package var topAccessory: NativeVideoGridTopAccessory?
     /// 「返回顶部」的读屏名称与提示（调用方已本地化）；nil 时不显示按钮。

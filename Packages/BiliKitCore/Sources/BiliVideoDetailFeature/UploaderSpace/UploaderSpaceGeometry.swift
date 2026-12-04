@@ -15,6 +15,8 @@ public enum UploaderSpaceGeometry {
     static let headerBottomSpacing: CGFloat = 10
     static let headerHorizontalPadding: CGFloat = 8
     static let headerSpacing: CGFloat = 10
+    /// 侧栏动画经过临时窄幅时也给昵称留下可见宽度，排序菜单只使用剩余空间。
+    static let headerMinimumNameWidth: CGFloat = 40
     /// 顶部一行左右的留白：与列表左边距加头部内边距对齐，返回按钮与头像在同一条竖线上。
     static let topBarHorizontalPadding: CGFloat = listHorizontalInset + headerHorizontalPadding
     /// 头部（列表第一行）的顶部位置：顶部那一行之下。

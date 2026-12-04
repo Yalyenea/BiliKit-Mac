@@ -83,21 +83,31 @@ public struct FollowListView: View {
     }
 
     private var text: LibraryVideoListText {
-        LibraryVideoListText(
+        let title = emptyTitle
+        let description = emptyDescription
+        return LibraryVideoListText(
             signInTitle: LibraryFeatureStrings.localized("登录后查看关注", locale: locale),
             signInDescription: LibraryFeatureStrings.localized(
                 "关注列表只在登录期间加载，不会保存到本机。",
                 locale: locale
             ),
             loading: LibraryFeatureStrings.localized("正在加载关注", locale: locale),
-            emptyTitle: emptyTitle,
+            emptyTitle: title,
             emptySymbol: "person.2",
-            emptyDescription: emptyDescription,
+            emptyDescription: description,
             failureTitle: LibraryFeatureStrings.localized("无法加载关注", locale: locale),
             refreshing: LibraryFeatureStrings.localized("正在刷新关注", locale: locale),
             loadingMore: LibraryFeatureStrings.localized("正在加载更多…", locale: locale),
             gridAccessibilityLabel: LibraryFeatureStrings.localized("关注的人", locale: locale),
-            manualContinue: nil
+            manualContinue: nil,
+            filteredEmpty: session.appliedKeyword.isEmpty
+                ? nil
+                : LibraryVideoListText.FilteredEmpty(
+                    title: title,
+                    description: description,
+                    clearTitle: LibraryFeatureStrings.localized("清除搜索", locale: locale),
+                    clear: { session.searchDraft = "" }
+                )
         )
     }
 

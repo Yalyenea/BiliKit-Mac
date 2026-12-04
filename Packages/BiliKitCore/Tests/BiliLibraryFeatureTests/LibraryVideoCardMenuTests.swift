@@ -8,9 +8,9 @@ import Testing
 
 @testable import BiliLibraryFeature
 
-/// 观看历史与收藏夹里可以播放的卡片有「添加到稍后再看」，稍后再看页的卡片有「从稍后再看移除」（带 ⌘⌫），之后是「收藏到…」
-/// 与「拷贝链接」「在浏览器中打开」；收藏夹页的视频条目另有「从此收藏夹移除」（带 ⌘⌫），失效的也能移除；稍后再看里失效的
-/// 视频只能移除，其他不可用卡片、ID 不是 BVID 的观看历史专栏与没有移除动作的收藏条目没有菜单。
+/// 资料库菜单按来源保留加入、移除与链接操作。
+///
+/// 普通稿件提供加入、收藏与链接；失效视频及番剧、影视沿用来源的移除权限及 ⌘⌫；专栏没有视频菜单。
 struct LibraryVideoCardMenuTests {
     @Test @MainActor
     func playableCardsOfferTheirWatchLaterActionAndVideoLinks() throws {
@@ -63,27 +63,37 @@ struct LibraryVideoCardMenuTests {
         }
     }
 
-    /// 稍后再看里失效的视频只剩「从稍后再看移除」，⌘⌫ 执行的就是它。
+    /// 稍后再看里失效的视频和可打开的节目都只剩「从稍后再看移除」，⌘⌫ 执行的就是它。
     @Test @MainActor
-    func unavailableWatchLaterItemsCanOnlyBeRemoved() throws {
-        let card = WatchLaterCardPresentation(
-            item: laterItem("BV1LaterGone", unavailability: .invalid)
-        ).nativeCard
+    func invalidAndProgramItemsInWatchLaterCanOnlyBeRemoved() throws {
+        let cards = [
+            WatchLaterCardPresentation(
+                item: laterItem("BV1LaterGone", unavailability: .invalid)
+            ).nativeCard,
+            WatchLaterCardPresentation(
+                item: laterItem(
+                    "BV1LaterProgram",
+                    program: LibraryProgram(reference: .episode(42), label: "电影")
+                )
+            ).nativeCard
+        ]
         let writes = RecordedWrites()
 
-        let menu = try #require(
-            LibraryVideoCardMenu.menu(
-                for: card,
-                openURL: OpenURLAction { _ in .handled },
-                writing: writes.writing,
-                openOwnerSpace: nil,
-                watchLater: .remove
+        #expect(cards[1].isActivatable)
+        for card in cards {
+            let menu = try #require(
+                LibraryVideoCardMenu.menu(
+                    for: card,
+                    openURL: OpenURLAction { _ in .handled },
+                    writing: writes.writing,
+                    openOwnerSpace: nil,
+                    watchLater: .remove
+                )
             )
-        )
-
-        #expect(menu.items.map(\.title) == [VideoCardMenuText.removeFromWatchLater])
-        menu.enabledItem(for: .commandDelete)?.action()
-        #expect(writes.events == ["remove BV1LaterGone"])
+            #expect(menu.items.map(\.title) == [VideoCardMenuText.removeFromWatchLater])
+            menu.enabledItem(for: .commandDelete)?.action()
+        }
+        #expect(writes.events == ["remove BV1LaterGone", "remove BV1LaterProgram"])
     }
 
     /// 收藏夹页把显示中的收藏夹与条目的 av 号交给写入口；失效视频（有没有 BVID 都一样）只剩「从此收藏夹移除」。

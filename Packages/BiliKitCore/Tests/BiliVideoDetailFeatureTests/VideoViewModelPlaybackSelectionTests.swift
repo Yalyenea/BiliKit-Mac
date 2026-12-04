@@ -9,6 +9,7 @@ import Testing
 /// 承担或交回导航。
 ///
 /// 来源列表给的第一个分 P 的 CID 只在没有指定分 P 时与详情并行请求播放清单；离开时预取随之取消，详情失败照常失败。
+/// 多集节目从作品页打开时等待选集，指定剧集链接定位到该集及链接的起播时间。
 @Suite(.timeLimit(.minutes(1)))
 @MainActor
 struct VideoViewModelPlaybackSelectionTests {
@@ -151,6 +152,67 @@ struct VideoViewModelPlaybackSelectionTests {
 
         #expect(model.presentedPlaybackIdentity?.cid == thirdPage.cid)
         #expect(await repository.playbackRequests.map(\.cid) == [secondPage.cid, thirdPage.cid])
+    }
+
+    @Test
+    func openingMultiEpisodeProgramWaitsForAnExplicitEpisode() async {
+        let firstEpisode = ProgramEpisode(
+            id: 21,
+            aid: 31,
+            bvid: "BV1ProgramFirst",
+            cid: 41,
+            title: "第 1 集",
+            durationSeconds: 60,
+            badge: nil
+        )
+        let secondEpisode = ProgramEpisode(
+            id: 22,
+            aid: 32,
+            bvid: fixture.bvid,
+            cid: secondPage.cid,
+            title: "第 2 集",
+            durationSeconds: 60,
+            badge: nil
+        )
+        let season = ProgramSeason(
+            id: 11,
+            title: "测试剧集",
+            synopsis: "",
+            coverURL: nil,
+            episodes: [firstEpisode, secondEpisode],
+            type: 1
+        )
+        let repository = ProgramRepositoryStub(season: season, media: fixture.playback)
+        let player = PlayerStub()
+        let model = makeVideoViewModel(
+            useCase: VideoUseCase(repository: makeRepository()),
+            playback: player
+        )
+
+        let seasonLoad = SpawnedTasks {
+            model.selectProgram(.season(season.id), startSeconds: nil, repository: repository)
+        }
+        await seasonLoad.finished()
+
+        #expect(model.programState == .choosing(season))
+        #expect(await repository.requestedEpisodes.isEmpty)
+        #expect(player.loadedIdentities.isEmpty)
+
+        let episodeLoad = SpawnedTasks {
+            model.selectProgram(
+                .episode(secondEpisode.id),
+                startSeconds: 17,
+                repository: repository
+            )
+        }
+        await episodeLoad.finished()
+
+        let selectedIdentity = PlaybackItemIdentity(bvid: fixture.bvid, cid: secondPage.cid)
+        #expect(model.presentedProgramPlayback?.episode == secondEpisode)
+        #expect(model.presentedPlaybackIdentity == selectedIdentity)
+        #expect(await repository.requestedEpisodes == [secondEpisode])
+        #expect(player.loadedIdentities == [selectedIdentity])
+        #expect(player.loadedStartPositions == [17])
     }
 
     /// 链接带 `t=`：指向正在播放、已装好的分 P（没给分 P 视为当前分 P）时原地跳转；指向别的分 P 时换分 P 并从该
@@ -328,5 +390,34 @@ struct VideoViewModelPlaybackSelectionTests {
             pages: [initialPage, secondPage, thirdPage],
             playback: playback
         )
+    }
+}
+
+/// 从给定的节目生成季／集详情，并记录取流所用的剧集。
+private actor ProgramRepositoryStub: ProgramRepository {
+    let season: ProgramSeason
+    let media: VideoPlayback
+    private(set) var requestedEpisodes: [ProgramEpisode] = []
+
+    init(season: ProgramSeason, media: VideoPlayback) {
+        self.season = season
+        self.media = media
+    }
+
+    func resolve(_ reference: ProgramReference) async throws -> ProgramSelection {
+        switch reference {
+        case .season(season.id):
+            return ProgramSelection(season: season, episodeID: nil)
+        case .episode(let id) where season.episodes.contains(where: { $0.id == id }):
+            return ProgramSelection(season: season, episodeID: id)
+        default:
+            throw ContentApplicationError.invalidResponse
+        }
+    }
+
+    func playback(for episode: ProgramEpisode, seasonID: Int64) async throws -> VideoPlayback {
+        guard seasonID == season.id else { throw ContentApplicationError.invalidResponse }
+        requestedEpisodes.append(episode)
+        return media
     }
 }

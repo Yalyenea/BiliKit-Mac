@@ -89,6 +89,7 @@ struct PlayerHostView: View {
             renderer: danmakuRenderer,
             controller: danmakuController,
             blocksNativePlaybackInteraction: blocksNativePlaybackInteraction,
+            keyboardFocusScope: keyboardFocusScope,
             resumeNotice: videoModel?.resumeNotice,
             previewEndedNotice: previewEndedNotice,
             restartFromBeginning: { videoModel?.restartFromBeginning() },
@@ -105,7 +106,7 @@ struct PlayerHostView: View {
             actionMenu: actionMenu,
             playbackEnd: playbackEnd,
             chapterAnnouncements: chapterAnnouncements,
-            focusIdentity: videoModel?.presentedBVID,
+            focusIdentity: initialKeyboardFocusIdentity,
             hdrEnvironment: hdrEnvironment,
             hostOwner: hostOwner
         )
@@ -140,12 +141,23 @@ struct PlayerHostView: View {
 
     private var blocksNativePlaybackInteraction: Bool {
         guard let videoModel else { return false }
+        if videoModel.blocksProgramPlaybackInteraction { return true }
         return switch videoModel.state {
         case .loading, .loadingPage, .preparingPlayback:
             true
         case .idle, .ready, .failed, .failedPage:
             false
         }
+    }
+
+    private var keyboardFocusScope: PlayerKeyboardFocusScope {
+        guard let videoModel, videoModel.programState != nil else { return .window }
+        return .program(isReady: videoModel.presentedProgramPlayback != nil)
+    }
+
+    private var initialKeyboardFocusIdentity: String? {
+        videoModel?.presentedProgramPlayback.map { "program:\($0.season.id)" }
+            ?? videoModel?.presentedPlaybackIdentity?.bvid ?? videoModel?.presentedBVID
     }
 
     private var previewProjectionIdentity: String? {
@@ -187,7 +199,9 @@ final class NativePlayerHostView: AVPlayerView {
     private var cancelChapterAnnouncements: (@MainActor () -> Void)?
     private let overlayHostingView: PassthroughHostingView<PlayerOverlayView>
     private var installedDanmakuOverlay = false
-    private var isPresentingFullScreen = false
+    private var isPresentingFullScreen = false {
+        didSet { keyboardShortcuts.isPresentingFullScreen = isPresentingFullScreen }
+    }
     /// 画中画的状态与「还原」的交接；只有窗口留住的宿主有，由 `PlayerHostOwner` 交来。
     var pictureInPicture: PlayerPictureInPicture?
     /// 写入结果在全屏时改到播放器上显示；只有窗口留住的宿主有，由 `PlayerHostOwner` 交来。
@@ -206,6 +220,8 @@ final class NativePlayerHostView: AVPlayerView {
     private var blocksNativePlaybackInteraction = false
     private var lastInitialFocusIdentity: String?
     private var pendingInitialFocusIdentity: String?
+    /// 换集准备期间宿主主动交出焦点时置位；只在番剧恢复且窗口没有新焦点时取回。
+    private var shouldRestoreProgramKeyboardFocus = false
     private var focusLossObservers = NativeVideoNotificationObservers()
     var requestMomentaryPlaybackRate: ((Float) -> UUID?)?
     var finishMomentaryPlaybackRate: ((UUID) -> Void)?
@@ -353,32 +369,40 @@ final class NativePlayerHostView: AVPlayerView {
         return super.hitTest(point)
     }
 
-    /// 播放准备期间（换视频、切分 P、准备播放）屏蔽命中测试、第一响应者、快捷键与读屏，阻止操作正在被替换的播放；
-    /// 原生控制条照常显示，不改控制条样式（理由见 `init`）。
-    func setPlaybackPreparationBlocked(_ blocked: Bool) {
+    /// 播放准备期间屏蔽命中、焦点与读屏，保留原生控制条；番剧只在剧集就绪时启用快捷键。
+    func setPlaybackPreparationBlocked(
+        _ blocked: Bool,
+        keyboardFocusScope: PlayerKeyboardFocusScope
+    ) {
         let stateChanged = blocksNativePlaybackInteraction != blocked
+        let isProgram = keyboardFocusScope != .window
         blocksNativePlaybackInteraction = blocked
         setAccessibilityHidden(blocked)
-        keyboardShortcuts.setKeyboardInputEnabled(!blocked)
+        keyboardShortcuts.setPlayerFocusRoot(self, restrictsShortcutsToPlayer: isProgram)
+        keyboardShortcuts.setKeyboardInputEnabled(
+            !blocked && keyboardFocusScope != .program(isReady: false)
+        )
         updatePlaybackActivity()
-        guard stateChanged else {
-            if !blocked {
-                applyPendingInitialKeyboardFocus()
-            }
-            return
-        }
+        if !isProgram { shouldRestoreProgramKeyboardFocus = false }
+
         if blocked {
+            guard stateChanged else { return }
             cancelMomentaryPlaybackRate()
-        }
-        if !blocked {
+            guard let window,
+                let responderView = window.firstResponder as? NSView,
+                responderView === self || responderView.isDescendant(of: self)
+            else { return }
+            shouldRestoreProgramKeyboardFocus = isProgram
+            window.makeFirstResponder(nil)
+        } else {
             applyPendingInitialKeyboardFocus()
+            if keyboardFocusScope == .program(isReady: true), shouldRestoreProgramKeyboardFocus {
+                shouldRestoreProgramKeyboardFocus = false
+                if let window, window.firstResponder === window {
+                    window.makeFirstResponder(self)
+                }
+            }
         }
-        guard blocked,
-            let window,
-            let responderView = window.firstResponder as? NSView,
-            responderView === self || responderView.isDescendant(of: self)
-        else { return }
-        window.makeFirstResponder(nil)
     }
 
     func setResumeNotice(
@@ -460,11 +484,9 @@ final class NativePlayerHostView: AVPlayerView {
         applyPendingInitialKeyboardFocus()
     }
 
-    /// 换视频（`identity` 变化）时把键盘焦点交给播放器，同一视频只交一次；由 `AVPlayerContainerView` 每次更新时调用。
+    /// 由 `AVPlayerContainerView` 在每个稿件或番剧作品首次就绪时交接焦点，同季换集保留当前焦点。
     ///
-    /// 正在输入的文本（`PlayerKeyboardShortcutController.focusedResponderOwnsKeys`）持有焦点时不抢：自动连播时用户可能
-    /// 正在侧栏上下文层的空间搜索框里打字，抢走后接下来的按键会落成播放快捷键（Q 是点赞，真实账户写入）。这一次照样
-    /// 记为已交，离开文本框后不再补交；播放快捷键由按窗口截获的本地监听处理，不需要播放器是第一响应者。
+    /// 用户已经聚焦输入框或操作控件时保留其焦点；此时也记为已交，避免稍后又从用户当前操作中抢走焦点。
     func requestInitialKeyboardFocus(for identity: String?) {
         guard let identity, identity != lastInitialFocusIdentity else { return }
         pendingInitialFocusIdentity = identity
@@ -518,6 +540,7 @@ final class NativePlayerHostView: AVPlayerView {
     ) {
         lastInitialFocusIdentity = nil
         pendingInitialFocusIdentity = nil
+        shouldRestoreProgramKeyboardFocus = false
         overlayModel.clearFeedback()
         writeResults?.presentOnPlayer(isPresentingFullScreen)
         stopPlaybackEndObservation()

@@ -7,19 +7,24 @@ import SwiftUI
 /// 整页空间页头部的尺寸；头部高度是网格顶部附加视图的高度，与宽度无关。
 enum UploaderSpacePageGeometry {
     static let avatarSize: CGFloat = 72
+    static let compactAvatarSize: CGFloat = 52
     static let horizontalPadding: CGFloat = 24
+    static let compactHorizontalPadding: CGFloat = 16
     static let verticalPadding: CGFloat = 18
     static let avatarTextSpacing: CGFloat = 16
+    static let compactAvatarTextSpacing: CGFloat = 10
     static let lineSpacing: CGFloat = 4
     static let followButtonMinimumWidth: CGFloat = 64
-    /// 头像加上下内边距；文字三行（名字、签名、粉丝与投稿数）都单行截断，排得进头像的高度，所以高度只由头像决定。
+    /// 窗口变窄时缩小头像和间距，让两行昵称与完整的关注按钮都能留在同一行头部。
+    static let compactWidth: CGFloat = 500
+    /// 宽窄两种排法的头部占位一致，切换投稿／动态或调整窗口宽度时下方网格不会跳动。
     static let headerHeight = avatarSize + verticalPadding * 2
 }
 
-/// 整页空间页的头部：头像、名字（大会员时用会员色）、签名与粉丝、投稿数，右侧是关注按钮（看自己的空间时没有）。
+/// 整页空间页的头部：头像、昵称、粉丝与投稿数、签名和关注按钮；关注状态与写入归调用方。
 ///
 /// 放在网格内容顶部的附加视图里随卡片滚动，所以是嵌套的 `NSHostingView` 的根，拿不到外层 SwiftUI 环境：需要的都由
-/// 参数给出。名字、签名与统计都单行截断，高度固定为 `UploaderSpacePageGeometry.headerHeight`。
+/// 参数给出。昵称最多两行，统计和签名各一行，高度固定为 `UploaderSpacePageGeometry.headerHeight`。
 struct UploaderSpacePageHeader: View {
     let content: VideoUploaderHeaderContent
     let imagePipeline: any VideoDetailImageLoading
@@ -32,64 +37,90 @@ struct UploaderSpacePageHeader: View {
     @State private var menuAnchor = FollowMenuAnchor()
 
     var body: some View {
-        HStack(alignment: .center, spacing: UploaderSpacePageGeometry.avatarTextSpacing) {
-            UploaderSpacePageAvatar(
-                url: content.avatarURL,
-                purpose: content.avatarPurpose,
-                imagePipeline: imagePipeline
-            )
-            .frame(
-                width: UploaderSpacePageGeometry.avatarSize,
-                height: UploaderSpacePageGeometry.avatarSize
-            )
-            VStack(alignment: .leading, spacing: UploaderSpacePageGeometry.lineSpacing) {
-                Text(content.name)
-                    .font(.title2.weight(.semibold))
-                    .foregroundStyle(
-                        Color(nsColor: NativeMemberNameColor.color(isVIP: content.isVIP))
-                    )
-                if case .text(let signature) = content.signature {
-                    Text(signature)
-                        .foregroundStyle(.secondary)
-                }
-                if case .text(let stats) = content.stats {
-                    Text(stats)
-                        .foregroundStyle(.secondary)
+        GeometryReader { geometry in
+            let compact = geometry.size.width < UploaderSpacePageGeometry.compactWidth
+            let avatarSize =
+                compact
+                ? UploaderSpacePageGeometry.compactAvatarSize : UploaderSpacePageGeometry.avatarSize
+            HStack(
+                spacing: compact
+                    ? UploaderSpacePageGeometry.compactAvatarTextSpacing
+                    : UploaderSpacePageGeometry.avatarTextSpacing
+            ) {
+                UploaderSpacePageAvatar(
+                    url: content.avatarURL,
+                    purpose: content.avatarPurpose,
+                    imagePipeline: imagePipeline
+                )
+                .frame(width: avatarSize, height: avatarSize)
+
+                identity(compact: compact)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                if let follow = content.follow {
+                    followButton(follow, compact: compact)
                 }
             }
-            .lineLimit(1)
-            .accessibilityElement(children: .combine)
-            Spacer(minLength: 0)
-            if let follow = content.follow {
-                Button {
-                    if follow.isFollowing, let showFollowingMenu {
-                        if let view = menuAnchor.view { showFollowingMenu(view) }
-                    } else {
-                        onToggleFollow()
-                    }
-                } label: {
-                    Label(
-                        UploaderFollowButtonLabel.title(isFollowing: follow.isFollowing),
-                        systemImage: UploaderFollowButtonLabel.systemImage(
-                            isFollowing: follow.isFollowing
-                        )
-                    )
-                    .frame(minWidth: UploaderSpacePageGeometry.followButtonMinimumWidth)
-                }
-                .modifier(UploaderFollowButtonStyle(isProminent: !follow.isFollowing))
-                .controlSize(.large)
-                .disabled(!follow.isEnabled)
-                // 与播放页侧栏的按钮一致：标签固定为「关注」，值说明是否已关注。
-                .accessibilityLabel(UploaderFollowButtonLabel.accessibilityLabel)
-                .accessibilityValue(
-                    UploaderFollowButtonLabel.accessibilityValue(isFollowing: follow.isFollowing)
-                )
-                .background(FollowMenuAnchorView(anchor: menuAnchor))
+            .padding(
+                .horizontal,
+                compact
+                    ? UploaderSpacePageGeometry.compactHorizontalPadding
+                    : UploaderSpacePageGeometry.horizontalPadding
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        }
+        .frame(height: UploaderSpacePageGeometry.headerHeight)
+    }
+
+    private func identity(compact: Bool) -> some View {
+        VStack(alignment: .leading, spacing: UploaderSpacePageGeometry.lineSpacing) {
+            Text(content.name)
+                .font((compact ? Font.title3 : .title2).weight(.semibold))
+                .foregroundStyle(Color(nsColor: NativeMemberNameColor.color(isVIP: content.isVIP)))
+                .lineLimit(2)
+                .help(content.name)
+                .accessibilityAddTraits(.isHeader)
+            if case .text(let stats) = content.stats {
+                Text(stats)
+                    .font(.callout.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .help(stats)
+            }
+            if case .text(let signature) = content.signature {
+                Text(signature)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .help(signature)
             }
         }
-        .padding(.horizontal, UploaderSpacePageGeometry.horizontalPadding)
-        .frame(height: UploaderSpacePageGeometry.headerHeight)
-        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func followButton(_ follow: VideoUploaderFollowContent, compact: Bool) -> some View {
+        Button {
+            if follow.isFollowing, let showFollowingMenu {
+                if let view = menuAnchor.view { showFollowingMenu(view) }
+            } else {
+                onToggleFollow()
+            }
+        } label: {
+            Label(
+                UploaderFollowButtonLabel.title(isFollowing: follow.isFollowing),
+                systemImage: UploaderFollowButtonLabel.systemImage(isFollowing: follow.isFollowing)
+            )
+            .frame(minWidth: UploaderSpacePageGeometry.followButtonMinimumWidth)
+        }
+        .modifier(UploaderFollowButtonStyle(isProminent: !follow.isFollowing))
+        .controlSize(compact ? .regular : .large)
+        .fixedSize()
+        .disabled(!follow.isEnabled)
+        // 与播放页侧栏的按钮一致：标签固定为「关注」，值说明是否已关注。
+        .accessibilityLabel(UploaderFollowButtonLabel.accessibilityLabel)
+        .accessibilityValue(
+            UploaderFollowButtonLabel.accessibilityValue(isFollowing: follow.isFollowing)
+        )
+        .background(FollowMenuAnchorView(anchor: menuAnchor))
     }
 }
 

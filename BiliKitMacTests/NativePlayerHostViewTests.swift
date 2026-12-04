@@ -49,26 +49,26 @@ struct NativePlayerHostViewTests {
             endMomentaryPlaybackRate: nil
         )
 
-        view.setPlaybackPreparationBlocked(false)
+        view.setPlaybackPreparationBlocked(false, keyboardFocusScope: .window)
         #expect(view.controlsStyle == .default)
         #expect(!view.isAccessibilityHidden())
 
-        view.setPlaybackPreparationBlocked(true)
+        view.setPlaybackPreparationBlocked(true, keyboardFocusScope: .window)
         // 控制条样式不随准备状态切换：切回时 AVKit 会重建整套控制条。
         #expect(view.controlsStyle == .default)
         #expect(!view.acceptsFirstResponder)
         #expect(view.hitTest(.zero) == nil)
         #expect(view.isAccessibilityHidden())
 
-        view.setPlaybackPreparationBlocked(false)
+        view.setPlaybackPreparationBlocked(false, keyboardFocusScope: .window)
         #expect(view.controlsStyle == .default)
         #expect(!view.isAccessibilityHidden())
     }
 
-    /// 换视频时把键盘焦点交给播放器，但不从正在输入的文本框里抢走：自动连播时用户可能正在打字，抢走后按键会落成播放快捷键。
+    /// 播放初次交接不抢正在输入的焦点，同季换集保留选集焦点。
     @Test
     @MainActor
-    func newVideoFocusDoesNotStealFromEditableText() {
+    func playbackFocusPreservesTextEditingAndSameSeasonEpisodeSelection() {
         let renderer = CoreAnimationDanmakuRenderer(
             beginTimeAtMediaZero: DanmakuTimebaseClock.beginTimeAtMediaZero
         )
@@ -100,6 +100,25 @@ struct NativePlayerHostViewTests {
         host.requestInitialKeyboardFocus(for: "BV1Q541167Qg")
         #expect(!Self.focusIsInside(host, of: window))
         #expect(PlayerKeyboardShortcutController.focusedResponderOwnsKeys(window.firstResponder))
+
+        window.makeFirstResponder(nil)
+        host.setPlaybackPreparationBlocked(false, keyboardFocusScope: .program(isReady: true))
+        host.requestInitialKeyboardFocus(for: "program:919")
+        #expect(Self.focusIsInside(host, of: window))
+
+        let episodeList = NSTextView()
+        episodeList.isEditable = false
+        container.addSubview(episodeList)
+        #expect(window.makeFirstResponder(episodeList))
+        host.setPlaybackPreparationBlocked(true, keyboardFocusScope: .program(isReady: false))
+        host.setPlaybackPreparationBlocked(false, keyboardFocusScope: .program(isReady: true))
+        host.requestInitialKeyboardFocus(for: "program:919")
+        #expect(window.firstResponder === episodeList)
+
+        #expect(window.makeFirstResponder(host))
+        host.setPlaybackPreparationBlocked(true, keyboardFocusScope: .program(isReady: false))
+        host.setPlaybackPreparationBlocked(false, keyboardFocusScope: .program(isReady: true))
+        #expect(Self.focusIsInside(host, of: window))
     }
 
     /// 播放器宿主随窗口常驻：页面卸载只摘下，关窗才拆除。
@@ -163,6 +182,7 @@ struct NativePlayerHostViewTests {
                     renderer: renderer,
                     controller: controller,
                     blocksNativePlaybackInteraction: false,
+                    keyboardFocusScope: .window,
                     resumeNotice: nil,
                     previewEndedNotice: nil,
                     restartFromBeginning: {},

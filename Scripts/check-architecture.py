@@ -169,6 +169,8 @@ EXTRA_ALLOWED = {
     "BiliKitMac/App/CommentImagePreviewRouting.swift": {"BiliCommentsUI"},
     "BiliKitMac/App/SpacePageDestinationView.swift": {"BiliApplication", "BiliModels", "BiliVideoCollectionUI"},
     "BiliKitMac/App/AppSourceRootViews.swift": {"BiliApplication", "BiliVideoCollectionUI"},
+    # 搜索结果条件条读取已提交的搜索词与冻结的日期范围，用于准确显示并撤销已应用的筛选。
+    "BiliKitMac/App/SearchResultsContext.swift": {"BiliApplication"},
     "BiliKitMac/App/SearchToolbarControls.swift": {"BiliApplication"},
     "BiliKitMac/App/WatchLaterToolbarControls.swift": {"BiliApplication"},
     "BiliKitMac/App/FavoritesToolbarControls.swift": {"BiliApplication"},

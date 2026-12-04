@@ -14,11 +14,13 @@ public enum AVPlayerEngineError: Error, Sendable, Equatable {
     case invalidPlaybackRate
 }
 
-/// 切换原生字幕的结果：已开启（带系统字幕选项的显示名）、已关闭，或当前 item 没有可切换的字幕。
+/// 原生字幕的切换结果，区分无轨、当前无法切换和已过期操作，供 App 决定反馈。
 public enum NativeSubtitleToggleResult: Sendable, Equatable {
     case enabled(label: String)
     case disabled
+    case noTracks
     case unavailable
+    case superseded
 }
 
 /// AVPlayer、DASH→HLS 会话与统一播放时间线的唯一资源 owner。
@@ -63,9 +65,10 @@ public final class AVPlayerEngine:
     /// 字幕缓存按 identity 重置，重置 Task 串成链；新 load 先等上一次重置完成再取字幕目录，
     /// 旧重置不会清掉新目录。
     private var subtitleResetTask: Task<Void, Never>?
-    /// 最近一次字幕切换的操作 ID；await 字幕组之后比对，不一致（被新切换或 release 取代）时返回
-    /// `.unavailable`、不改选择。
+    /// 最近一次字幕切换的操作 ID；读取字幕组之后比对，已被新切换或 release 取代时返回 `.superseded`。
     var subtitleToggleOperationID: UUID?
+    /// 当前 item 就绪后安装；release 先注销观察再移走 item。
+    var subtitleSelectionObservation: NativeSubtitleSelectionObservation?
     var lastSubtitleSelection: NativeSubtitleSelectionPreference?
     var transportSeek = TransportSeekOperationState()
     /// 当前 item 的地址有效期，就绪时建立；release 时换回不检查。
@@ -78,6 +81,8 @@ public final class AVPlayerEngine:
     var sourceRefreshResumesPlayback = false
     /// 当前 item 的音频与字幕选项组，就绪时读取；release 时清除。
     var mediaSelectionGroups = NativeMediaSelectionGroups.none
+    /// 换源先安装 item、再恢复旧选轨；恢复请求发出前的字幕快捷键按已过期处理。
+    var isMediaSelectionReady = false
 
     public init(
         player: AVPlayer,
@@ -189,7 +194,8 @@ public final class AVPlayerEngine:
                 media: playback.media,
                 mediaHeaders: playback.mediaHeaders,
                 startPositionSeconds: startPositionSeconds,
-                mediaExpiresAt: playback.mediaExpiresAt
+                mediaExpiresAt: playback.mediaExpiresAt,
+                allowsProgressiveResume: playback.programAccess == .full
             ),
             identity: identity,
             intent: intent
@@ -237,9 +243,10 @@ public final class AVPlayerEngine:
         }
         try Task.checkCancellation()
 
-        // 只有 DASH→HLS 能经 playlist 的 EXT-X-START 从续播位置起播；progressive 从头播放。
+        // 只有 DASH→HLS 能经 playlist 的 EXT-X-START 起播；单文件正片则在 item 就绪后 seek。
         let startPositionSeconds = request.startPositionSeconds.flatMap {
-            progressiveSource == nil && $0.isFinite && $0 > 0 ? $0 : nil
+            (progressiveSource == nil || request.allowsProgressiveResume) && $0.isFinite && $0 > 0
+                ? $0 : nil
         }
         releaseCurrentPlayback(nextGeneration: generation, nextIntent: intent)
         if let continuation {
@@ -272,7 +279,7 @@ public final class AVPlayerEngine:
             audioTracks: audioTracks,
             headers: request.mediaHeaders,
             subtitleSource: subtitleSource,
-            startPositionSeconds: startPositionSeconds
+            startPositionSeconds: progressiveSource == nil ? startPositionSeconds : nil
         )
 
         do {
@@ -310,6 +317,7 @@ public final class AVPlayerEngine:
                 item,
                 expiresAt: request.mediaExpiresAt,
                 isProgressive: progressiveSource != nil,
+                progressiveStartSeconds: progressiveSource == nil ? nil : startPositionSeconds,
                 continuing: continuation,
                 generation: generation
             )
@@ -382,7 +390,7 @@ public final class AVPlayerEngine:
 
     /// 为当前 load intent 开播一次。
     ///
-    /// 续播位置已由 playlist 的 `EXT-X-START` 在就绪前就位，这里不再 seek：按就绪位置报告续播
+    /// 续播位置已在安装时就位，这里按就绪位置报告续播
     /// 或从头开始。过期 intent／identity、已开播或已观察到用户操作（暂停、seek）时拒绝。
     public func beginPlayback(
         identity: PlaybackItemIdentity,
@@ -536,7 +544,9 @@ public final class AVPlayerEngine:
     ) {
         loadGeneration = nextGeneration
         activeSeekOperationID = nil
-        invalidateSubtitleToggle(clearPreference: true)
+        subtitleSelectionObservation = nil
+        subtitleToggleOperationID = nil
+        lastSubtitleSelection = nil
         invalidateTransportSeek()
         loadIntent = nextIntent
         activeResumeToken = nil
@@ -548,6 +558,7 @@ public final class AVPlayerEngine:
         sourceExpiry = .unchecked
         pendingSourceRefresh = nil
         sourceRefreshResumesPlayback = false
+        isMediaSelectionReady = false
         mediaSelectionGroups = .none
         player.pause()
         player.replaceCurrentItem(with: nil)
@@ -559,18 +570,6 @@ public final class AVPlayerEngine:
         releaseCurrentPlayback()
         timeline.clear()
         _ = enqueueSubtitleReset()
-    }
-
-    func finishSubtitleToggle(_ operationID: UUID) {
-        guard subtitleToggleOperationID == operationID else { return }
-        subtitleToggleOperationID = nil
-    }
-
-    private func invalidateSubtitleToggle(clearPreference: Bool) {
-        subtitleToggleOperationID = nil
-        if clearPreference {
-            lastSubtitleSelection = nil
-        }
     }
 
     private func handleCurrentItemFailure() {

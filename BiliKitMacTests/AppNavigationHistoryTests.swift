@@ -429,7 +429,7 @@ private final class PlaybackRecorder {
     ) -> AppNavigationCoordinator {
         makeNavigationCoordinator(
             startPlayback: { [unowned self] intent in
-                events.append("start:\(intent.bvid)")
+                events.append("start:\(intent.bvid ?? "")")
                 lastStart = intent
             },
             stopPlayback: { [unowned self] in events.append("stop") },
@@ -443,8 +443,9 @@ private final class PlaybackRecorder {
             presentedPosition: { [unowned self] in isPresenting ? position : nil },
             resumePoint: { [unowned self] in resumePoint },
             recentlyWatchedEntry: { point in
-                RecentlyWatchedVideo(
-                    detail: VideoFixture(bvid: point.bvid).detail,
+                guard let bvid = point.bvid else { return nil }
+                return RecentlyWatchedVideo(
+                    detail: VideoFixture(bvid: bvid).detail,
                     resumePoint: point
                 )
             },

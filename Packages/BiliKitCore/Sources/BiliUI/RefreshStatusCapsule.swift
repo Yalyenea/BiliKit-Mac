@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 原地刷新时盖在内容顶部的状态胶囊：刷新中显示转圈，失败时显示原因，已显示的内容保持不动。
+/// 原地刷新时盖在内容顶部的状态胶囊：刷新中显示转圈，失败时给出原因和调用方允许的重试操作。
 ///
 /// 首页推荐、热门、搜索、观看历史、稍后再看、收藏夹与关注页共用，外观见 `statusCapsuleChrome()`，出现与消失按
 /// `LoadingStateTransition` 淡入淡出。
@@ -10,14 +10,22 @@ package struct RefreshStatusCapsule: View {
     private typealias Geometry = StatusCapsuleGeometry
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.locale) private var locale
     private let isRefreshing: Bool
     private let refreshingLabel: String
     private let errorMessage: String?
+    private let retry: (() -> Void)?
 
-    package init(isRefreshing: Bool, refreshingLabel: String, errorMessage: String?) {
+    package init(
+        isRefreshing: Bool,
+        refreshingLabel: String,
+        errorMessage: String?,
+        retry: (() -> Void)? = nil
+    ) {
         self.isRefreshing = isRefreshing
         self.refreshingLabel = refreshingLabel
         self.errorMessage = errorMessage
+        self.retry = retry
     }
 
     package var body: some View {
@@ -30,13 +38,26 @@ package struct RefreshStatusCapsule: View {
                     .revealsAfterLoadingDelay()
                     .transition(.opacity)
             } else if let errorMessage {
-                Text(errorMessage)
-                    .lineLimit(Geometry.messageLineLimit)
-                    .statusCapsuleChrome()
-                    .transition(.opacity)
+                HStack(spacing: Geometry.spacing) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(BiliUIStrings.localized("刷新失败", locale: locale))
+                            .fontWeight(.semibold)
+                        Text(errorMessage)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(Geometry.messageLineLimit)
+                    }
+                    if let retry {
+                        Button(BiliUIStrings.localized("重试", locale: locale), action: retry)
+                            .controlSize(.small)
+                            .fixedSize()
+                    }
+                }
+                .statusCapsuleChrome()
+                .transition(.opacity)
             }
         }
         .padding(.horizontal, Geometry.horizontalInset)
+        .padding(.top, Geometry.contentPadding)
         .animation(LoadingStateTransition.animation(reduceMotion: reduceMotion), value: phase)
         .accessibilityAnnouncement(announcement, trigger: announcement)
     }

@@ -95,6 +95,14 @@ public protocol CommentWriteRepository: Sendable {
 
 /// 评论正文的规整与上限。
 public enum CommentPostText {
+    /// 正文无法发出的原因，供输入界面说明需要修改的内容。
+    package enum ValidationIssue: Error, Equatable {
+        case empty
+        case characterLimit
+        case byteLimit
+        case unsupportedCharacters
+    }
+
     /// 一条评论最多的字符数：接口文档写明的上限，超出服务端以 12025 拒绝。
     public static let maximumLength = 1_000
     /// 一条评论最多的 UTF-8 字节数：1000 个中文字是 3000 字节，常见表情 4 字节；肤色、国旗、组合表情一个“字”可达几十字节，
@@ -107,13 +115,26 @@ public enum CommentPostText {
     ///
     /// 评论可以多行，换行原样保留。
     public static func normalized(_ raw: String) -> String? {
-        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, text.count <= maximumLength, text.utf8.count <= maximumUTF8Length,
+        try? validate(raw).get()
+    }
+
+    /// 输入和提交使用同一组限制；字节上限与可见字数分开，组合字符可能先到字节上限。
+    package static func validate(
+        _ raw: String,
+        prefix: String = ""
+    ) -> Result<String, ValidationIssue> {
+        let body = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !body.isEmpty else { return .failure(.empty) }
+        // 回复前缀会随请求发出，但不算用户写过内容。正文先规整，避免前缀留住开头的空白。
+        let text = prefix + body
+        guard text.count <= maximumLength else { return .failure(.characterLimit) }
+        guard text.utf8.count <= maximumUTF8Length else { return .failure(.byteLimit) }
+        guard
             !text.unicodeScalars.contains(where: { scalar in
                 scalar != "\n" && scalar.properties.generalCategory == .control
             })
-        else { return nil }
-        return text
+        else { return .failure(.unsupportedCharacters) }
+        return .success(text)
     }
 }
 

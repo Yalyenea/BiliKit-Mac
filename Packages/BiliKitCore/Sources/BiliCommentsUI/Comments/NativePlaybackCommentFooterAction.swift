@@ -5,8 +5,8 @@ import AppKit
 /// 不用系统按钮：borderless `NSButton` 自带几 pt 不可控的内边距，元信息一行的节奏（图标与数字 3pt、操作之间 14pt）排不准。
 /// 视图的 frame 由评论行按 `contentWidth` 加左右各 `hitPadding` 给出，上下撑满行框，所以相邻操作的点击区正好相接、
 /// 不留空隙，看到的却只有图标与文字。与系统按钮一致：悬停不变色、不换手形指针，只在按住时加深；做过的表态用强调色；
-/// 开着全键盘控制时能用 Tab 聚焦（画系统焦点环）并用空格或回车按下，读屏可直接按下。播放时空格与回车先被播放器快捷键
-/// 拿走（侧栏里的系统按钮也一样，见 `PlayerKeyboardShortcutController.focusedResponderOwnsKeys`），这时只能用读屏或鼠标按。
+/// 开着全键盘控制时能用 Tab 聚焦（画系统焦点环）并用空格或回车按下，读屏可直接按下。按钮角色也供播放器判定按键归属，
+/// 见 ARCHITECTURE「播放页布局」。
 /// 用 AppKit 的理由同评论行，见 ARCHITECTURE「原生 AppKit 集合视图」。动态卡片（BiliLibraryFeature）的底栏三项也用它，
 /// 观感与评论一致。
 @MainActor

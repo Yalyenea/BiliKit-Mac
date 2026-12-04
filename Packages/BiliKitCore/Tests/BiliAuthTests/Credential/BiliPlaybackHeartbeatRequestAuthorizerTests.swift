@@ -6,8 +6,8 @@ import Testing
 
 /// 心跳授权器只放行精确形状的 heartbeat POST，并只注入 SESSDATA 与表单 csrf。
 ///
-/// 来源、方法、path、header、query 与 body 的扩展、重复或互相矛盾都拒绝；会话与签名只收小写 ASCII 十六进制；
-/// 结束报告可带自然结束标记 -1 或当前退出位置；缺失或过期的凭据不能授权。
+/// 来源、方法、path、header、query 与 body 的扩展、重复或互相矛盾都拒绝，包括与正片来源不一致的剧集身份。
+/// 会话与签名只收小写 ASCII 十六进制；结束报告可带自然结束标记 -1 或当前退出位置；缺失或过期的凭据不能授权。
 @Suite(.timeLimit(.minutes(1)))
 struct BiliPlaybackHeartbeatRequestAuthorizerTests {
     @Test
@@ -25,6 +25,68 @@ struct BiliPlaybackHeartbeatRequestAuthorizerTests {
         let fields = try #require(decodedFields(body))
         #expect(fields["csrf"] == "FIXTURE_bili_jct_VALUE")
         #expect(fields.count == 20)
+    }
+
+    @Test
+    func authorizesOnlyMatchingProgramEpisodeSource() async throws {
+        let authorizer = BiliPlaybackHeartbeatRequestAuthorizer(
+            store: MemoryAccountCredentialStore(credential: try makeFixtureCredential())
+        )
+        let validProgramReferer = "https://www.bilibili.com/bangumi/play/ep67"
+        let programBody =
+            validBody
+            .replacingOccurrences(of: "&type=3&sub_type=0&", with: "&type=4&sub_type=2&")
+            .replacingOccurrences(
+                of: "https://www.bilibili.com/video/BV1FIXTURE/",
+                with: validProgramReferer
+            ) + "&sid=45&epid=67"
+        let authorized = try await authorizer.authorize(
+            heartbeatRequest(body: programBody, referer: validProgramReferer)
+        )
+        let body = try #require(authorized.body.flatMap { String(data: $0, encoding: .utf8) })
+        let fields = try #require(decodedFields(body))
+        #expect(fields["sid"] == "45")
+        #expect(fields["epid"] == "67")
+        #expect(fields["csrf"] == "FIXTURE_bili_jct_VALUE")
+
+        let wrongEpisodeReferer = "https://www.bilibili.com/bangumi/play/ep68"
+        let invalidRequests = [
+            try heartbeatRequest(body: validBody + "&sid=45&epid=67"),
+            try heartbeatRequest(
+                body: programBody.replacingOccurrences(of: "&sid=45", with: ""),
+                referer: validProgramReferer
+            ),
+            try heartbeatRequest(
+                body: programBody.replacingOccurrences(of: "&epid=67", with: ""),
+                referer: validProgramReferer
+            ),
+            try heartbeatRequest(
+                body: programBody.replacingOccurrences(of: "&sid=45", with: "&sid=0"),
+                referer: validProgramReferer
+            ),
+            try heartbeatRequest(
+                body: programBody.replacingOccurrences(of: "&sub_type=2&", with: "&sub_type=10&"),
+                referer: validProgramReferer
+            ),
+            try heartbeatRequest(
+                body: programBody.replacingOccurrences(
+                    of: validProgramReferer,
+                    with: wrongEpisodeReferer
+                ),
+                referer: wrongEpisodeReferer
+            ),
+            try heartbeatRequest(body: programBody, referer: wrongEpisodeReferer),
+            try heartbeatRequest(
+                query: validQuery + "&w_epid=67",
+                body: programBody,
+                referer: validProgramReferer
+            )
+        ]
+        for request in invalidRequests {
+            await #expect(throws: BiliRequestAuthorizationError.requestNotAllowed) {
+                try await authorizer.authorize(request)
+            }
+        }
     }
 
     @Test
@@ -220,9 +282,13 @@ struct BiliPlaybackHeartbeatRequestAuthorizerTests {
     private func heartbeatRequest(
         query: String? = nil,
         body: String? = nil,
+        referer: String? = nil,
         additionalHeader: String? = nil
     ) throws -> HTTPRequest {
         var headers = validHeaders
+        if let referer {
+            headers["Referer"] = referer
+        }
         if let additionalHeader {
             headers[additionalHeader] = "FIXTURE_PREEXISTING_VALUE"
         }

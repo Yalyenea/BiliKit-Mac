@@ -4,12 +4,13 @@ import BiliNetworking
 import Foundation
 import Testing
 
-/// 固定观看进度心跳契约：只发当前的 WBI 签名 heartbeat，query 与表单字段集合固定，授权前不自带 Cookie 与
-/// Origin，自然播完用 -1 哨兵，没有历史写授权器时不取 key 也不发请求，远端失败映射为 `WatchProgressError`。
+/// 固定观看进度心跳契约：投稿和正片都签 WBI，正片携带对应剧集身份，授权前不自带 Cookie 与 Origin。
+///
+/// 自然播完用 -1 哨兵，没有历史写授权器时不取 key 也不发请求，远端失败映射为 `WatchProgressError`。
 @Suite(.timeLimit(.minutes(1)))
 struct BiliWatchProgressRepositoryTests {
-    @Test
-    func buildsOnlyCurrentWBIHeartbeatContract() async throws {
+    @Test(arguments: [false, true])
+    func buildsOnlyCurrentWBIHeartbeatContract(isPGC: Bool) async throws {
         let transport = try heartbeatTransport()
         let authorizer = StubAuthorizer()
         let client = BiliAPIClient(
@@ -18,7 +19,11 @@ struct BiliWatchProgressRepositoryTests {
             timestampProvider: { 1_777_777_777 }
         )
 
-        try await client.reportWatchProgress(try report(event: .paused))
+        let pgc =
+            isPGC
+            ? WatchProgressPGCIdentity(seasonID: 45, episodeID: 67, seasonType: 2)
+            : nil
+        try await client.reportWatchProgress(try report(event: .paused, pgc: pgc))
 
         let request = try #require(await authorizer.capturedRequests().last)
         let components = try #require(
@@ -48,18 +53,30 @@ struct BiliWatchProgressRepositoryTests {
         #expect(query["w_rid"]?.count == 32)
         #expect(request.method == .post)
         #expect(request.headers["Content-Type"] == "application/x-www-form-urlencoded")
-        #expect(request.headers["Referer"] == "https://www.bilibili.com/video/BV1FIXTURE/")
+        let referer =
+            isPGC
+            ? "https://www.bilibili.com/bangumi/play/ep67"
+            : "https://www.bilibili.com/video/BV1FIXTURE/"
+        #expect(request.headers["Referer"] == referer)
         #expect(request.headers["Origin"] == nil)
         #expect(request.headers["Cookie"] == nil)
         let fields = formFields(request)
-        #expect(
-            Set(fields.keys) == [
-                "start_ts", "aid", "cid", "type", "sub_type", "dt", "play_type",
-                "realtime", "played_time", "real_played_time", "refer_url",
-                "video_duration", "last_play_progress_time", "max_play_progress_time",
-                "outer", "mobi_app", "device", "platform", "session"
-            ]
-        )
+        var expectedFields: Set<String> = [
+            "start_ts", "aid", "cid", "type", "sub_type", "dt", "play_type",
+            "realtime", "played_time", "real_played_time", "refer_url",
+            "video_duration", "last_play_progress_time", "max_play_progress_time",
+            "outer", "mobi_app", "device", "platform", "session"
+        ]
+        if isPGC {
+            expectedFields.formUnion(["sid", "epid"])
+            #expect(fields["sid"] == "45")
+            #expect(fields["epid"] == "67")
+        }
+        #expect(Set(fields.keys) == expectedFields)
+        #expect(fields["type"] == (isPGC ? "4" : "3"))
+        #expect(fields["sub_type"] == (isPGC ? "2" : "0"))
+        #expect(fields["aid"] == "11")
+        #expect(fields["cid"] == "22")
         #expect(fields["play_type"] == "2")
         #expect(fields["max_play_progress_time"] == "33")
         #expect(fields["refer_url"] == request.headers["Referer"])
@@ -136,14 +153,16 @@ struct BiliWatchProgressRepositoryTests {
 
     private func report(
         event: WatchProgressEvent,
-        completed: Bool = false
+        completed: Bool = false,
+        pgc: WatchProgressPGCIdentity? = nil
     ) throws -> WatchProgressReport {
         let identity = PlaybackItemIdentity(bvid: "BV1FIXTURE", cid: 22)
         let target = try #require(
             WatchProgressTarget(
                 aid: 11,
                 identity: identity,
-                loadIntent: PlaybackLoadIntent()
+                loadIntent: PlaybackLoadIntent(),
+                pgc: pgc
             )
         )
         return try #require(

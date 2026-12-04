@@ -36,6 +36,8 @@ public final class VideoSearchSession {
     public private(set) var articleOrder = ArticleSearchOrder.relevance
     /// 用户分类的排序；选中立即生效。
     public private(set) var userOrder = UserSearchOrder.relevance
+    /// 番剧影视分类的范围；切换范围以已经提交的搜索词重新读取结果。
+    public private(set) var programScope = ProgramSearchScope.animation
 
     private var appliedFilters = AppliedVideoSearchFilters()
     @ObservationIgnored private let browseModel: BrowseViewModel
@@ -58,6 +60,9 @@ public final class VideoSearchSession {
     public var browseActivation: BrowseActivation {
         .search(criteria: submittedCriteria)
     }
+
+    /// 结果区显示的已应用发布日期；标签与冻结的筛选条件一起进入会话快照。
+    public var appliedPublicationFilter: VideoPublicationFilter { appliedFilters.publication }
 
     /// 提交规范化后的草稿并写入搜索历史。
     ///
@@ -97,6 +102,13 @@ public final class VideoSearchSession {
         updateSubmittedCriteria()
     }
 
+    /// 切换番剧或影视索引，保留草稿和其他分类的筛选。
+    public func selectProgramScope(_ scope: ProgramSearchScope) {
+        guard scope != programScope else { return }
+        programScope = scope
+        updateSubmittedCriteria()
+    }
+
     /// 点选历史、热搜或联想词：与在搜索框输入后提交走同一条路径。
     public func search(keyword: String) {
         draft = keyword
@@ -112,6 +124,7 @@ public final class VideoSearchSession {
     /// 筛选弹窗“应用”；自定义日期不合法时不生效（弹窗已禁用应用按钮）。
     public func applyFilters(_ selection: SearchFilterSelection) {
         guard let filters = try? selection.resolvedFilters() else { return }
+        filterSelection = selection
         appliedFilters = filters
         updateSubmittedCriteria()
     }
@@ -119,7 +132,21 @@ public final class VideoSearchSession {
     /// 清除时长与发布日期筛选，保留排序。
     public func clearFilters() {
         filterSelection.resetFilters()
+        appliedFilters = AppliedVideoSearchFilters(order: appliedFilters.order)
+        updateSubmittedCriteria()
+    }
+
+    /// 从结果区移除时长，沿用同一次搜索的词、排序和已经解析的发布日期。
+    public func clearDurationFilter() {
+        filterSelection.duration = .all
         appliedFilters.duration = .all
+        updateSubmittedCriteria()
+    }
+
+    /// 从结果区移除发布日期，保留其余条件与仍在编辑的搜索草稿。
+    public func clearPublicationFilter() {
+        filterSelection.publication = .all
+        appliedFilters.publication = .all
         appliedFilters.publicationRange = nil
         updateSubmittedCriteria()
     }
@@ -138,7 +165,8 @@ public final class VideoSearchSession {
             submittedCriteria: submittedCriteria,
             category: category,
             articleOrder: articleOrder,
-            userOrder: userOrder
+            userOrder: userOrder,
+            programScope: programScope
         )
     }
 
@@ -152,6 +180,7 @@ public final class VideoSearchSession {
         category = snapshot.category
         articleOrder = snapshot.articleOrder
         userOrder = snapshot.userOrder
+        programScope = snapshot.programScope
         submittedCriteria = snapshot.submittedCriteria
     }
 
@@ -169,6 +198,8 @@ public final class VideoSearchSession {
             .all(query: query)
         case .all, .video:
             .video(appliedFilters.criteria(query: query))
+        case .program:
+            .program(query: query, scope: programScope)
         case .article:
             .article(query: query, order: articleOrder)
         case .user:
@@ -193,6 +224,7 @@ extension VideoSearchSession {
         let category: SearchCategory
         let articleOrder: ArticleSearchOrder
         let userOrder: UserSearchOrder
+        let programScope: ProgramSearchScope
 
         /// 以综合与默认排序、筛选提交 `keyword` 的新会话；规范化后为空时停在起始页。
         public static func submitted(_ keyword: String) -> Snapshot {
@@ -204,7 +236,8 @@ extension VideoSearchSession {
                 submittedCriteria: query.isEmpty ? nil : .all(query: query),
                 category: .all,
                 articleOrder: .relevance,
-                userOrder: .relevance
+                userOrder: .relevance,
+                programScope: .animation
             )
         }
     }

@@ -16,7 +16,7 @@ struct PlaybackCommentWriteModelTests {
         let fixture = try await Fixture()
 
         fixture.model.beginReply(to: fixture.subReply)
-        fixture.model.draft = "好"
+        fixture.model.draft = "  好  "
         fixture.model.send()
         let toSubReply = try #require(fixture.sent.last)
         fixture.complete(.cancelled)
@@ -32,6 +32,26 @@ struct PlaybackCommentWriteModelTests {
         #expect(toRoot.message == "好")
         #expect(toRoot.mentions.isEmpty)
         #expect(toRoot.replyTarget?.parentID == CommentID(rawValue: 1))
+    }
+
+    @Test
+    func correctingACommentDraftClearsItsValidationFailure() async throws {
+        let fixture = try await Fixture()
+        fixture.model.beginReply(to: fixture.subReply)
+        fixture.model.draft = String(repeating: "好", count: CommentPostText.maximumLength)
+        #expect(fixture.model.draftIssue == .characterLimit)
+
+        fixture.model.draft = String(repeating: "👩‍👩‍👧‍👦", count: 200)
+        #expect(fixture.model.draftIssue == .byteLimit)
+        fixture.model.send()
+        #expect(fixture.model.phase == .failed(.invalidText))
+        #expect(fixture.sent.isEmpty)
+
+        fixture.model.draft = "好\u{0000}呀"
+        #expect(fixture.model.draftIssue == .unsupportedCharacters)
+        #expect(fixture.model.phase == .editing)
+        fixture.model.draft = "好"
+        #expect(fixture.model.draftIssue == nil)
     }
 
     @Test

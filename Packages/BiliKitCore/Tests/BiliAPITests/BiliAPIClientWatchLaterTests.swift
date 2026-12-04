@@ -162,9 +162,19 @@ struct BiliAPIClientWatchLaterTests {
         #expect(page.items[1].owner?.avatarURL == nil)
         #expect(page.items[2].progress == .notStarted)
         #expect(
+            page.items.map(\.program) == [
+                nil, nil,
+                LibraryProgram(reference: .episode(1), label: "番剧"),
+                LibraryProgram(
+                    reference: .archive(bvid: "BV1LaterD4", cid: 900_004),
+                    label: "电影"
+                ),
+                nil, nil, nil, nil, nil
+            ]
+        )
+        #expect(
             page.items.map(\.unavailability) == [
-                nil, nil, .pgc(label: "番剧"), .pgc(label: "电影"), .course, .invalid, .invalid,
-                .course, nil
+                nil, nil, nil, nil, .course, .invalid, .invalid, .course, nil
             ]
         )
         // 不可用行字段不全时留空，不让整页失败：标题为空、owner 为 null、add_at 为 0 的失效行，作者名为空、

@@ -153,7 +153,7 @@ enum FeedListing: Sendable, Equatable {
 }
 
 extension FeedPaginationPresentation {
-    init<Item>(_ list: PagedVideoList<Item, FeedRequest>) {
+    init<Item, Cursor>(_ list: PagedVideoList<Item, Cursor>) {
         self.init(
             tailIdentity: list.tailIdentity,
             isLoadingMore: list.isLoadingMore,
@@ -227,10 +227,11 @@ extension PopularPage {
 }
 
 extension SearchResultPage.Results {
-    /// 有计入页数的条目（视频、专栏或用户）；综合的置顶用户不算。
+    /// 有计入页数的条目；综合的置顶用户单独计算。
     fileprivate var hasPagedItems: Bool {
         switch self {
         case .videos(let videos, _): !videos.isEmpty
+        case .programs(let programs): !programs.isEmpty
         case .articles(let articles): !articles.isEmpty
         case .users(let users): !users.isEmpty
         }

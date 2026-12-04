@@ -48,12 +48,7 @@ public struct PopularFeedView: View {
         )
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Button {
-                    model.refreshPopular(
-                        page: initialPage,
-                        pageSize: pageSize
-                    )
-                } label: {
+                Button(action: refresh) {
                     Label(BrowseFeatureStrings.localized("刷新热门视频"), systemImage: "arrow.clockwise")
                 }
                 .disabled(isRefreshDisabled(presentation))
@@ -84,11 +79,17 @@ public struct PopularFeedView: View {
     private func emptyResults(
         presentation: FeedPresentation
     ) -> some View {
-        ContentUnavailableView(
-            BrowseFeatureStrings.localized("暂无热门视频"),
-            systemImage: "rectangle.stack",
-            description: Text(BrowseFeatureStrings.localized("稍后重试或检查网络连接。"))
-        )
+        ContentUnavailableView {
+            Label(
+                BrowseFeatureStrings.localized("暂无热门视频", locale: locale),
+                systemImage: "rectangle.stack"
+            )
+        } description: {
+            EmptyView()
+        } actions: {
+            Button(BrowseFeatureStrings.localized("刷新热门视频", locale: locale), action: refresh)
+                .disabled(isRefreshDisabled(presentation))
+        }
         .overlay(alignment: .top) {
             refreshStatus(presentation)
         }
@@ -115,12 +116,10 @@ public struct PopularFeedView: View {
             refreshStatus(presentation)
         }
         .overlay(alignment: .bottom) {
-            PaginationStatusOverlay(
-                pagination.overlayStatus(
-                    loadingMoreLabel: BrowseFeatureStrings.localized("正在加载更多热门视频", locale: locale),
-                    locale: locale,
-                    retry: { model.loadMore(.popular) }
-                )
+            pagination.overlay(
+                loadingMoreLabel: BrowseFeatureStrings.localized("正在加载更多热门视频", locale: locale),
+                locale: locale,
+                retry: { model.loadMore(.popular) }
             )
         }
     }
@@ -128,13 +127,16 @@ public struct PopularFeedView: View {
     private func refreshStatus(
         _ presentation: FeedPresentation
     ) -> some View {
-        RefreshStatusCapsule(
-            isRefreshing: presentation.isRefreshing,
-            refreshingLabel: BrowseFeatureStrings.localized("正在刷新热门视频"),
-            errorMessage: presentation.refreshError.map {
-                ContentFailureText.message(for: $0, locale: locale)
-            }
+        presentation.refreshFeedback(
+            label: BrowseFeatureStrings.localized("正在刷新热门视频", locale: locale),
+            locale: locale,
+            isAwaitingRevalidation: model.isAwaitingAuthenticationRevalidation,
+            retry: { model.retry(request) }
         )
+    }
+
+    private func refresh() {
+        model.refreshPopular(page: initialPage, pageSize: pageSize)
     }
 
     private func isRefreshDisabled(

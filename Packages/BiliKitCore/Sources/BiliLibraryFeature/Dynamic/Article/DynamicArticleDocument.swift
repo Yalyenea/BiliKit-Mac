@@ -5,7 +5,8 @@ import BiliModels
 /// 一篇专栏排成的富文本：阅读栏的文本视图整篇显示它，文字可以跨段选择。
 ///
 /// 文字段落经评论的正文渲染器（`NativePlaybackCommentTextRenderer`）渲染，表情、@ 与链接与评论同一外观与同一条链接路由；
-/// 各段的链接序号拼接时顺延（`NativePlaybackTextLinks.shiftIndexes`），`linkTargets` 是整篇的目标。图片是固定尺寸的附件，
+/// 各段的链接序号拼接时顺延（`NativePlaybackTextLinks.shiftIndexes`），`linkTargets` 保存正文原有的链接目标；
+/// 无法显示的内容添加当前专栏的网页链接，交给控制器核对并打开。图片是固定尺寸的附件，
 /// 链接值是 `picturePrefix` 加序号，点开交给图片预览。图片附件透明、只占位置，图由阅读栏盖在附件上的显示层显示
 /// （`DynamicArticlePictureView`）；表情与图片都由阅读栏加载（`emoteLoads`、`pictures`）。
 @MainActor
@@ -43,7 +44,7 @@ extension DynamicArticleDocument {
         rendering: DynamicCardRendering
     ) {
         var builder = Builder(
-            articleID: article.id.rawValue,
+            articleID: article.id,
             bodySize: bodySize,
             column: column,
             renderer: rendering.textRenderer
@@ -77,7 +78,7 @@ private typealias G = DynamicArticleGeometry
 /// 逐块追加的排版状态；只在 `DynamicArticleDocument.init` 里用一次。
 @MainActor
 private struct Builder {
-    let articleID: String
+    let articleID: DynamicID
     let bodySize: CGFloat
     let column: CGFloat
     let renderer: NativePlaybackCommentTextRenderer
@@ -87,7 +88,7 @@ private struct Builder {
     var pictures: [DynamicArticleDocument.Picture] = []
 
     init(
-        articleID: String,
+        articleID: DynamicID,
         bodySize: CGFloat,
         column: CGFloat,
         renderer: NativePlaybackCommentTextRenderer
@@ -140,13 +141,15 @@ private struct Builder {
                 title.map { LibraryFeatureStrings.localized("「\($0)」在浏览器中查看") }
                     ?? LibraryFeatureStrings.localized("这里有一张卡片，在浏览器中查看"),
                 font: .systemFont(ofSize: bodySize - G.smallSizeDecrease),
-                color: .secondaryLabelColor
+                color: .secondaryLabelColor,
+                link: articleID.webPageURL
             )
         case .unsupported:
             appendPlain(
                 LibraryFeatureStrings.localized("这一段暂时显示不了，可以在浏览器中查看"),
                 font: .systemFont(ofSize: bodySize - G.smallSizeDecrease),
-                color: .secondaryLabelColor
+                color: .secondaryLabelColor,
+                link: articleID.webPageURL
             )
         }
     }
@@ -157,7 +160,8 @@ private struct Builder {
         color: NSColor = .labelColor,
         alignment: NSTextAlignment = .natural,
         background: NSColor? = nil,
-        spacingAfter: CGFloat? = nil
+        spacingAfter: CGFloat? = nil,
+        link: URL? = nil
     ) {
         var attributes: [NSAttributedString.Key: Any] = [
             .font: font,
@@ -169,7 +173,16 @@ private struct Builder {
             )
         ]
         if let background { attributes[.backgroundColor] = background }
+        let start = output.length
         output.append(NSAttributedString(string: text + "\n", attributes: attributes))
+        if let link, output.length > start + 1 {
+            // 换行属于正文排版，浏览器入口只覆盖实际显示的提示文字。
+            output.addAttribute(
+                .link,
+                value: link,
+                range: NSRange(location: start, length: output.length - start - 1)
+            )
+        }
     }
 
     private mutating func appendText(
@@ -188,7 +201,7 @@ private struct Builder {
         ]
         let rendered = renderer.render(
             text.content,
-            scope: .article(id: articleID, paragraph: index),
+            scope: .article(id: articleID.rawValue, paragraph: index),
             baseAttributes: base,
             styling: { attributed in
                 for span in text.styles {

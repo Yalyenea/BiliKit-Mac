@@ -41,9 +41,7 @@ public struct RecommendedFeedView: View {
         )
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Button {
-                    model.refreshRecommendation()
-                } label: {
+                Button(action: model.refreshRecommendation) {
                     Label(BrowseFeatureStrings.localized("刷新首页推荐"), systemImage: "arrow.clockwise")
                 }
                 .disabled(isRefreshDisabled(presentation))
@@ -74,11 +72,17 @@ public struct RecommendedFeedView: View {
     private func emptyResults(
         presentation: FeedPresentation
     ) -> some View {
-        ContentUnavailableView(
-            BrowseFeatureStrings.localized("暂无首页推荐"),
-            systemImage: "house",
-            description: Text(BrowseFeatureStrings.localized("稍后重试或检查网络连接。"))
-        )
+        ContentUnavailableView {
+            Label(BrowseFeatureStrings.localized("暂无首页推荐", locale: locale), systemImage: "house")
+        } description: {
+            EmptyView()
+        } actions: {
+            Button(
+                BrowseFeatureStrings.localized("刷新首页推荐", locale: locale),
+                action: model.refreshRecommendation
+            )
+            .disabled(isRefreshDisabled(presentation))
+        }
         .overlay(alignment: .top) {
             refreshStatus(presentation)
         }
@@ -106,12 +110,10 @@ public struct RecommendedFeedView: View {
             refreshStatus(presentation)
         }
         .overlay(alignment: .bottom) {
-            PaginationStatusOverlay(
-                pagination.overlayStatus(
-                    loadingMoreLabel: BrowseFeatureStrings.localized("正在加载更多首页推荐", locale: locale),
-                    locale: locale,
-                    retry: { model.loadMore(.recommendation) }
-                )
+            pagination.overlay(
+                loadingMoreLabel: BrowseFeatureStrings.localized("正在加载更多首页推荐", locale: locale),
+                locale: locale,
+                retry: { model.loadMore(.recommendation) }
             )
         }
     }
@@ -119,12 +121,11 @@ public struct RecommendedFeedView: View {
     private func refreshStatus(
         _ presentation: FeedPresentation
     ) -> some View {
-        RefreshStatusCapsule(
-            isRefreshing: presentation.isRefreshing,
-            refreshingLabel: BrowseFeatureStrings.localized("正在刷新首页推荐"),
-            errorMessage: presentation.refreshError.map {
-                ContentFailureText.message(for: $0, locale: locale)
-            }
+        presentation.refreshFeedback(
+            label: BrowseFeatureStrings.localized("正在刷新首页推荐", locale: locale),
+            locale: locale,
+            isAwaitingRevalidation: model.isAwaitingAuthenticationRevalidation,
+            retry: { model.retry(request) }
         )
     }
 

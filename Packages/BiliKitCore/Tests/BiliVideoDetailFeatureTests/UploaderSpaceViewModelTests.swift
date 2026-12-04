@@ -8,7 +8,7 @@ import Testing
 /// UP 主空间视图模型的游标翻页、排序、搜索与重开规则，以及名片与关注状态的归属。
 ///
 /// 打开时读最新排序的第一批；滚到底加载下一批并累积，到底后不再请求；加载下一批失败保留已显示的投稿、由用户重试同一
-/// 游标。提交搜索词换成空间内搜索结果、排序不生效，清空搜索或换 UP 主回到投稿列表的第一批。同一 UP 主再次打开保持
+/// 游标。提交搜索词换成空间内搜索结果、排序不生效，清空搜索恢复浏览进度，换 UP 主回到投稿列表的第一批。同一 UP 主再次打开保持
 /// 已加载的内容并更新资料、失败时顺带重试，换 UP 主回到默认排序与第一批，换排序从第一批重来；关闭后的迟到结果不写回。
 /// 只有 MID 的入口先打开、名片到达后补名字；凭据失效请求窗口复核，复核有了结果后停在失败页的第一批重载一次；会话在
 /// 请求途中切换时关闭空间。整页按给定的排序与搜索词从第一批重来，名片随 UP 主清空；关注状态只属于发出读取的账户。
@@ -153,13 +153,17 @@ struct UploaderSpaceViewModelTests {
         #expect(await repository.calls.map(\.batch) == [0, 0])
     }
 
-    /// 提交搜索词换成空间内搜索结果（下一批沿用同一关键词），排序在搜索时不生效；清空搜索从投稿第一批重新读取。
     @Test
-    func searchReplacesTheListAndClearingReloadsTheFirstBatch() async {
-        let repository = UploaderVideoRepositoryStub()
+    func clearingSearchRestoresTheLoadedBatchesAndPaginationFailure() async {
+        let repository = UploaderVideoRepositoryStub(failingBatches: [2: .transportFailure])
         let model = makeModel(repository)
         model.open(owner: owner)
         await waitForLoaded(model, count: 1)
+        model.loadMore()
+        await waitForLoaded(model, count: 2)
+        model.loadMore()
+        await waitForObservedState { model.footer == .failed(.transportFailure) }
+        let original = model.state
 
         model.submitSearch("  游戏  ")
         #expect(model.searchKeyword == "游戏")
@@ -168,16 +172,20 @@ struct UploaderSpaceViewModelTests {
         await waitForLoaded(model, count: 2)
         model.setOrder(.mostPlayed)
         model.submitSearch("")
-        await waitForLoaded(model, count: 1)
+        await waitForObservedState { model.state != .loading }
 
         #expect(model.searchKeyword == nil)
         #expect(model.order == .newest)
+        #expect(model.state == original)
+        #expect(model.footer == .failed(.transportFailure))
+        #expect(model.totalCount == 61)
         #expect(
             await repository.calls == [
                 .init(ownerID: 10_001, order: .newest, batch: 0),
+                .init(ownerID: 10_001, order: .newest, batch: 1),
+                .init(ownerID: 10_001, order: .newest, batch: 2),
                 .init(ownerID: 10_001, order: .newest, batch: 0, keyword: "游戏"),
-                .init(ownerID: 10_001, order: .newest, batch: 1, keyword: "游戏"),
-                .init(ownerID: 10_001, order: .newest, batch: 0)
+                .init(ownerID: 10_001, order: .newest, batch: 1, keyword: "游戏")
             ]
         )
     }

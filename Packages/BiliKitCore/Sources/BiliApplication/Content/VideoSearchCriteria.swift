@@ -121,7 +121,7 @@ public enum VideoPublicationRangeResolver {
 ///
 /// `query` 在初始化时即完成空白规范化。
 public struct VideoSearchCriteria: Sendable, Hashable {
-    /// 搜索每页条数，四个分类相同（`SearchCriteria.pageSize`）；调整会改变每次加载更多的条数，以及达到列表条目上限所需的
+    /// 搜索每页条数，各分类共用（`SearchCriteria.pageSize`）；调整会改变每次加载更多的条数，以及达到列表条目上限所需的
     /// 页数。
     public static let pageSize = 20
 

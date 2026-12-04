@@ -1,21 +1,42 @@
 import BiliModels
 import Foundation
 
+/// 正片观看进度所需的剧集身份。
+///
+/// 窗口从当前作品和剧集提取，写请求和授权器共用同一组有效性约束。
+public struct WatchProgressPGCIdentity: Sendable, Equatable {
+    public let seasonID: Int64
+    public let episodeID: Int64
+    public let seasonType: Int
+
+    public init?(seasonID: Int64, episodeID: Int64, seasonType: Int) {
+        // 已知正片类型：番剧、电影、纪录片、国创、电视剧、综艺。
+        guard seasonID > 0, episodeID > 0, (1...5).contains(seasonType) || seasonType == 7
+        else { return nil }
+        self.seasonID = seasonID
+        self.episodeID = episodeID
+        self.seasonType = seasonType
+    }
+}
+
 /// 从当前详情与当前播放器 item 共同解析出的非秘密写入目标。
 public struct WatchProgressTarget: Sendable, Equatable {
     public let aid: Int64
     public let identity: PlaybackItemIdentity
     public let loadIntent: PlaybackLoadIntent
+    public let pgc: WatchProgressPGCIdentity?
 
     public init?(
         aid: Int64,
         identity: PlaybackItemIdentity,
-        loadIntent: PlaybackLoadIntent
+        loadIntent: PlaybackLoadIntent,
+        pgc: WatchProgressPGCIdentity? = nil
     ) {
         guard aid > 0, identity.cid > 0, !identity.bvid.isEmpty else { return nil }
         self.aid = aid
         self.identity = identity
         self.loadIntent = loadIntent
+        self.pgc = pgc
     }
 }
 

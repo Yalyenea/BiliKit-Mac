@@ -28,13 +28,29 @@ extension DASHRepresentationPayload {
 }
 
 extension DASHPayload {
-    /// 原声的杜比音频版本：`dash.dolby.audio` 里第一条 E-AC-3 且能通过映射的 representation。
-    var originalDolbyAudio: MediaRepresentation? {
+    /// 普通稿件与番剧共用的原声音轨；没有音源的视频可单播，列出了音源却缺少 AAC 时不静默播放。
+    func originalAudioTrack() throws -> PlaybackAudioTrack? {
+        let remoteAudio = audio ?? []
+        guard !remoteAudio.isEmpty else { return nil }
+        let aac = try remoteAudio.filter { $0.audioCodec == .aac }.map {
+            try $0.model(kind: .audio)
+        }
+        guard !aac.isEmpty else { throw BiliAPIError.noAACAudio }
+        return .original(
+            representations: aac,
+            dolby: originalDolbyAudio,
+            dolbyIsAtmos: dolbyAudioIsAtmos,
+            lossless: originalLosslessAudio
+        )
+    }
+
+    // `dash.dolby.audio` 里第一条 E-AC-3 且能通过映射的 representation。
+    private var originalDolbyAudio: MediaRepresentation? {
         Self.firstMappable(dolbyAudio, codec: .eac3)
     }
 
-    /// 原声的无损版本：`dash.flac.audio` 是 FLAC 且能通过映射时的 representation。
-    var originalLosslessAudio: MediaRepresentation? {
+    // `dash.flac.audio` 是 FLAC 且能通过映射时的 representation。
+    private var originalLosslessAudio: MediaRepresentation? {
         Self.firstMappable(losslessAudio.map { [$0] } ?? [], codec: .flac)
     }
 

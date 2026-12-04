@@ -6,7 +6,7 @@ import Foundation
 /// 稍后再看卡片的已格式化文字、缩略图地址、可用性与读屏标签，由列表网格映射为原生卡片（`nativeCard`）。
 ///
 /// 封面右下角：看完显示“已看完”，看过一部分显示进度，否则显示时长；页脚左侧 UP 主名、右侧加入时间。
-/// 番剧／影视、课程与已失效的条目是不可用卡片，角标与读屏标签写出原因。不可用条目缺的字段由卡片省略：没有标题
+/// 可定位的番剧／影视和普通视频均可打开。不可用卡片的角标与读屏标签写出原因。缺的字段由卡片省略：没有标题
 /// 时用占位标题，没有作者时不显示头像与作者名，没有加入时间或时长时不显示对应文字，读屏也不读空的部分。作者没有
 /// 头像地址时不显示头像位。
 public struct WatchLaterCardPresentation: Sendable, Equatable {
@@ -21,6 +21,8 @@ public struct WatchLaterCardPresentation: Sendable, Equatable {
     /// 不可用的原因（角标文字）；可以播放时为 nil。
     public let unavailableReason: String?
     public let accessibilityLabel: String
+    private let coverProgressFraction: Double?
+    private let isProgram: Bool
     /// UP 主入口；MID 无效（不可用条目常见 0）时由 `NativeVideoCardPresentation` 丢弃。
     let owner: NativeVideoCardOwner?
 
@@ -34,10 +36,12 @@ public struct WatchLaterCardPresentation: Sendable, Equatable {
             ?? LibraryUnavailabilityFormatting.placeholderTitle(item.unavailability, locale: locale)
         let coverText: String?
         let spokenProgress: String?
+        let fraction: Double?
         switch (item.progress, item.durationSeconds) {
         case (.finished, _):
             coverText = LibraryCardFormatting.finished(locale: locale)
             spokenProgress = coverText
+            fraction = nil
         case (.watched(let seconds), .some(let duration)):
             let progress = LibraryCardFormatting.progress(
                 progressSeconds: seconds,
@@ -45,14 +49,20 @@ public struct WatchLaterCardPresentation: Sendable, Equatable {
                 locale: locale
             )
             coverText = progress
+            fraction = VideoDurationFormatting.inProgressFraction(
+                positionSeconds: seconds,
+                durationSeconds: duration
+            )
             spokenProgress = LibraryFeatureStrings.localized("观看进度 \(progress)", locale: locale)
         case (.notStarted, .some(let duration)):
             let text = VideoDurationFormatting.string(seconds: max(0, duration), locale: locale)
             coverText = text
             spokenProgress = VideoCardAccessibilityText.duration(seconds: duration, locale: locale)
+            fraction = nil
         case (.watched, nil), (.notStarted, nil):
             coverText = nil
             spokenProgress = nil
+            fraction = nil
         }
         bvid = item.bvid
         self.title = title
@@ -60,14 +70,19 @@ public struct WatchLaterCardPresentation: Sendable, Equatable {
         avatarURL = BiliImageThumbnail.url(item.owner?.avatarURL, size: .avatar)
         showsAvatar = item.owner?.avatarURL != nil
         coverTrailingText = coverText
+        coverProgressFraction = fraction
         footerLeadingText = item.owner?.name ?? ""
         owner = item.owner.map { NativeVideoCardOwner(memberID: $0.id, name: $0.name) }
         footerTrailingText = addedAt
         unavailableReason = reason
+        isProgram = item.program != nil
+        let programLabel = item.program.map {
+            LibraryUnavailabilityFormatting.programLabel($0.label, locale: locale)
+        }
         accessibilityLabel = ListFormatter.localizedString(
             byJoining: [
                 title,
-                reason,
+                reason ?? programLabel,
                 item.owner?.name,
                 spokenProgress,
                 addedAt.map { LibraryFeatureStrings.localized("加入于 \($0)", locale: locale) }
@@ -83,10 +98,12 @@ public struct WatchLaterCardPresentation: Sendable, Equatable {
             avatarURL: avatarURL,
             showsAvatar: showsAvatar,
             coverTrailingText: coverTrailingText,
+            coverProgressFraction: coverProgressFraction,
             footerLeadingText: footerLeadingText,
             footerTrailingText: footerTrailingText,
             accessibilityLabel: accessibilityLabel,
             availability: unavailableReason.map { .unavailable(badge: $0) } ?? .available,
+            isProgram: isProgram,
             owner: owner
         )
     }

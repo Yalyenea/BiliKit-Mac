@@ -1,7 +1,11 @@
 import BiliApplication
+import BiliModels
 import BiliUI
 import BiliVideoCollectionUI
 import SwiftUI
+
+/// 资料库条目交给 App 的节目播放意图，观看历史可附带恢复位置秒数。
+public typealias LibraryProgramOpening = @MainActor (ProgramReference, Int?) -> Void
 
 /// 资料库列表来源（观看历史、稍后再看、动态）共用的根视图：按账户呈现状态显示登录门槛，已登录时显示列表内容与
 /// 原生网格，把页面可见性连接到 ViewModel 的加载与路由停用语义，并在工具栏提供刷新。

@@ -98,7 +98,7 @@ public actor BiliAPIClient: AuthenticatedSessionInvalidating {
         }
     }
 
-    /// 解码后的 `data` 与这次请求的实际授权来源。
+    /// 解码后的成功正文与这次请求的实际授权来源。
     struct AuthorizedResponse<Payload: Sendable>: Sendable {
         let payload: Payload
         let authorizationProvenance: AuthorizationProvenance
@@ -109,6 +109,12 @@ public actor BiliAPIClient: AuthenticatedSessionInvalidating {
     struct AuthorizedHTTPResponse: Sendable {
         let response: HTTPResponse
         let authorizationProvenance: AuthorizationProvenance
+    }
+
+    /// API 成功正文的位置，由 endpoint 按远端契约选定；两种正文共用授权、HTTP 与业务码检查。
+    enum ResponsePayloadKey: Sendable {
+        case data
+        case result
     }
 
     private static let baseURL: URL = {
@@ -212,13 +218,15 @@ public actor BiliAPIClient: AuthenticatedSessionInvalidating {
         url: URL,
         referer: String?,
         access: RequestAccess = .anonymous,
-        maximumResponseSize: Int = BiliAPIClient.maximumResponseSize
+        maximumResponseSize: Int = BiliAPIClient.maximumResponseSize,
+        payloadKey: ResponsePayloadKey = .data
     ) async throws -> Payload {
         try await getWithAuthorizationProvenance(
             url: url,
             referer: referer,
             access: access,
-            maximumResponseSize: maximumResponseSize
+            maximumResponseSize: maximumResponseSize,
+            payloadKey: payloadKey
         ).payload
     }
 
@@ -229,7 +237,8 @@ public actor BiliAPIClient: AuthenticatedSessionInvalidating {
         url: URL,
         referer: String?,
         access: RequestAccess = .anonymous,
-        maximumResponseSize: Int = BiliAPIClient.maximumResponseSize
+        maximumResponseSize: Int = BiliAPIClient.maximumResponseSize,
+        payloadKey: ResponsePayloadKey = .data
     ) async throws -> AuthorizedResponse<Payload> {
         let authorizedResponse = try await response(
             url: url,
@@ -259,13 +268,19 @@ public actor BiliAPIClient: AuthenticatedSessionInvalidating {
         if Self.isRiskControlVoucher(response.body) {
             throw BiliAPIError.riskControlVoucher
         }
-        let envelope: APIEnvelope<Payload>
+        let payload: Payload?
         do {
-            envelope = try decoder.decode(APIEnvelope<Payload>.self, from: response.body)
+            switch payloadKey {
+            case .data:
+                payload = try decoder.decode(APIEnvelope<Payload>.self, from: response.body).data
+            case .result:
+                payload = try decoder.decode(APIResultEnvelope<Payload>.self, from: response.body)
+                    .result
+            }
         } catch {
             throw BiliAPIError.decodingFailed
         }
-        guard let payload = envelope.data else {
+        guard let payload else {
             throw BiliAPIError.missingData
         }
         return AuthorizedResponse(
@@ -672,4 +687,8 @@ struct APIStatusEnvelope: Decodable, Sendable {
 
 private struct APIEnvelope<Payload: Decodable & Sendable>: Decodable, Sendable {
     let data: Payload?
+}
+
+private struct APIResultEnvelope<Payload: Decodable & Sendable>: Decodable, Sendable {
+    let result: Payload?
 }

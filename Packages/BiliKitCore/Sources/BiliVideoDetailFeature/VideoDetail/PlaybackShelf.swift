@@ -19,7 +19,8 @@ enum PlaybackShelfTab: Hashable, CaseIterable {
 /// 没有时显示相关视频，但选择保留，到有这一页的视频时回到它。合集只读选集投影，章节只读章节模型，“当前是哪一集”“当前是
 /// 哪一章”都不在这里另算。
 struct PlaybackShelf: View {
-    private typealias Shelf = VideoCardShelfGeometry
+    @Environment(\.videoCardShelfGeometry) private var geometry
+    @Environment(\.usesNarrowPlaybackControls) private var usesNarrowControls
 
     /// 选集投影；视频不属于合集（`showsCollection` 为 false）时由调用方传 nil。
     let collection: PlaybackSelectionProjection?
@@ -97,19 +98,37 @@ struct PlaybackShelf: View {
         return chosenTab
     }
 
-    /// 「刚才看过」总带着正在播放的这一项，所以分页至少两个，标题行总是分段控件。
+    /// 「刚才看过」总带着正在播放的这一项，所以分页至少两个；窄窗把选择收进菜单。
     private var header: some View {
         HStack(spacing: 12) {
-            PlaybackShelfTabControl(
-                tabs: availableTabs,
-                selection: tab,
-                onSelect: {
-                    fadesInNewShelf = true
-                    chosenTab = $0
-                },
-                onReselect: reselectCurrentTab
-            )
-            .fixedSize()
+            if usesNarrowControls {
+                Menu {
+                    ForEach(availableTabs, id: \.self) { candidate in
+                        Button {
+                            selectTab(candidate)
+                        } label: {
+                            if candidate == tab {
+                                Label(candidate.title, systemImage: "checkmark")
+                            } else {
+                                Text(candidate.title)
+                            }
+                        }
+                    }
+                } label: {
+                    Text(tab.title)
+                }
+                .accessibilityLabel(VideoDetailFeatureStrings.localized("横排内容"))
+                .accessibilityValue(tab.title)
+                .fixedSize(horizontal: true, vertical: false)
+            } else {
+                PlaybackShelfTabControl(
+                    tabs: availableTabs,
+                    selection: tab,
+                    onSelect: selectTab,
+                    onReselect: reselectCurrentTab
+                )
+                .fixedSize()
+            }
 
             if tab == .collection, let collection {
                 collectionHeaderDetails(collection)
@@ -119,13 +138,22 @@ struct PlaybackShelf: View {
         }
     }
 
+    private func selectTab(_ candidate: PlaybackShelfTab) {
+        if candidate == tab {
+            reselectCurrentTab()
+        } else {
+            fadesInNewShelf = true
+            chosenTab = candidate
+        }
+    }
+
     /// 合集分页的标题行右半：合集名紧跟分页，多分区时接分区弹出菜单，位置靠右。
     ///
     /// 浏览的不是当前一集所在的分区时，位置换成这个分区的集数，不显示与眼前内容无关的「21/24」。
     @ViewBuilder
     private func collectionHeaderDetails(_ projection: PlaybackSelectionProjection) -> some View {
         let section = displayedSection(projection)
-        if let title = projection.collectionTitle {
+        if !usesNarrowControls, let title = projection.collectionTitle {
             Text(title)
                 .font(.callout)
                 .foregroundStyle(.secondary)
@@ -136,21 +164,21 @@ struct PlaybackShelf: View {
         }
 
         if projection.showsSectionPicker, let section {
-            Picker(
-                VideoDetailFeatureStrings.localized("分区"),
-                selection: Binding(
-                    get: { section.id },
-                    set: { browsedSectionID = $0 }
-                )
-            ) {
-                ForEach(Array(projection.episodeSections.enumerated()), id: \.element.id) {
-                    index,
-                    candidate in
-                    Text(Self.sectionTitle(candidate, index: index)).tag(candidate.id)
+            Menu {
+                sectionOptions(projection, selected: section)
+            } label: {
+                if usesNarrowControls {
+                    Label(
+                        VideoDetailFeatureStrings.localized("分区"),
+                        systemImage: "list.bullet"
+                    )
+                    .labelStyle(.iconOnly)
+                } else {
+                    Text(displayedSectionTitle(section, in: projection))
                 }
             }
-            .pickerStyle(.menu)
-            .labelsHidden()
+            .accessibilityLabel(VideoDetailFeatureStrings.localized("分区"))
+            .accessibilityValue(displayedSectionTitle(section, in: projection))
             .fixedSize()
         }
 
@@ -162,6 +190,34 @@ struct PlaybackShelf: View {
                 .foregroundStyle(.tertiary)
                 .fixedSize()
         }
+    }
+
+    private func sectionOptions(
+        _ projection: PlaybackSelectionProjection,
+        selected: PlaybackEpisodeSectionPresentation
+    ) -> some View {
+        ForEach(Array(projection.episodeSections.enumerated()), id: \.element.id) {
+            index,
+            section in
+            let title = Self.sectionTitle(section, index: index)
+            Button {
+                browsedSectionID = section.id
+            } label: {
+                if section.id == selected.id {
+                    Label(title, systemImage: "checkmark")
+                } else {
+                    Text(title)
+                }
+            }
+        }
+    }
+
+    private func displayedSectionTitle(
+        _ section: PlaybackEpisodeSectionPresentation,
+        in projection: PlaybackSelectionProjection
+    ) -> String {
+        let index = projection.episodeSections.firstIndex { $0.id == section.id } ?? 0
+        return Self.sectionTitle(section, index: index)
     }
 
     private static func sectionTitle(
@@ -254,7 +310,7 @@ struct PlaybackShelf: View {
             fadesInOnCreation: fadesInNewShelf
         )
         .ignoresSafeArea(.container, edges: .horizontal)
-        .frame(height: Shelf.viewportHeight)
+        .frame(height: geometry.viewportHeight)
     }
 
     @ViewBuilder
@@ -279,7 +335,7 @@ struct PlaybackShelf: View {
                 fadesInOnCreation: fadesInNewShelf
             )
             .ignoresSafeArea(.container, edges: .horizontal)
-            .frame(height: Shelf.viewportHeight)
+            .frame(height: geometry.viewportHeight)
         }
     }
 

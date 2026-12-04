@@ -12,7 +12,7 @@ import Testing
 /// 响度开关残留被清掉，
 /// 测速结果只用于排序展示、从不改动手动选择。
 ///
-/// 测速只在所有窗口都已登录时进行；取消、登出与 owner 释放都停止测速，失败只映射为不可识别的状态。
+/// 重测保留上一份结果，取消、登出与 owner 释放都停止测速，失败只映射为不可识别的状态。
 @Suite(.timeLimit(.minutes(1)))
 struct PlaybackSourceSettingsTests {
     @Test
@@ -128,11 +128,24 @@ struct PlaybackSourceSettingsTests {
             target: .serverAkamai,
             effectiveBitsPerSecond: 1_234_500_000
         )
-        let text = PlaybackSourceSettingsView.resultText(
-            result,
-            locale: Locale(identifier: "en_US")
+        let text = PlaybackRouteResultText(result, locale: Locale(identifier: "en_US"))
+        #expect(text.throughput == "1,234.5 Mbps")
+        #expect(text.successfulSamples == "1/1")
+        #expect(text.details == nil)
+    }
+
+    @Test(arguments: [nil, 0, .nan] as [Double?])
+    @MainActor
+    func unavailableRouteShowsZeroSuccessesWithoutSpeed(bits: Double?) {
+        let result = PlaybackRouteMeasurement(
+            target: .serverAkamai,
+            effectiveBitsPerSecond: bits,
+            totalRuns: 3
         )
-        #expect(text.contains("1,234.5 Mbps"))
+        let text = PlaybackRouteResultText(result, locale: Locale(identifier: "en_US"))
+        #expect(text.throughput == nil)
+        #expect(text.successfulSamples == "0/3")
+        #expect(text.details == nil)
     }
 
     /// 响度均一化已移除：先后两版开关的残留在读取时清掉，不影响线路选择。
@@ -158,7 +171,7 @@ struct PlaybackSourceSettingsTests {
     }
 
     @Test @MainActor
-    func benchmarkResultNeverChangesManualSelection() async throws {
+    func previousBenchmarkSurvivesCancelledRetryAndOnlyCompletionReplacesIt() async throws {
         let store = MemoryPlaybackSourcePreferenceStore(
             record: PlaybackSourcePreferenceRecord(
                 selection: .alibabaMainland,
@@ -192,6 +205,20 @@ struct PlaybackSourceSettingsTests {
         #expect(model.measurements.count == 1)
         #expect(model.measurements.first?.successfulRuns == 3)
         #expect(model.measurements.first?.totalRuns == 3)
+
+        let previousResults = model.measurements
+        model.setBenchmarkSampleCount(1)
+        model.startBenchmark()
+        #expect(model.measurements == previousResults)
+        model.cancelBenchmark()
+        #expect(model.state == .cancelled)
+        #expect(model.measurements == previousResults)
+
+        model.startBenchmark()
+        await waitForObservedState { model.state == .completed }
+        #expect(model.measurements.first?.successfulRuns == 1)
+        #expect(model.measurements.first?.totalRuns == 1)
+        #expect(store.load().selection == .alibabaMainland)
 
         model.closeSettings()
         #expect(model.measurements.isEmpty)

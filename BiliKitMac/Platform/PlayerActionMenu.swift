@@ -188,11 +188,21 @@ final class PlayerActionMenuController: NSObject, NSMenuDelegate {
         symbol: "text.bubble",
         action: #selector(postDanmaku)
     )
-    private lazy var videoItems = [
-        item(VideoCardMenuText.copyLink, symbol: "link", action: #selector(copyLink)),
-        item(AppStrings.localized("拷贝 BV 号"), symbol: "doc.on.doc", action: #selector(copyBVID)),
-        item(VideoCardMenuText.openInBrowser, symbol: "globe", action: #selector(openInBrowser))
-    ]
+    private lazy var copyLinkItem = item(
+        VideoCardMenuText.copyLink,
+        symbol: "link",
+        action: #selector(copyLink)
+    )
+    private lazy var copyBVIDItem = item(
+        AppStrings.localized("拷贝 BV 号"),
+        symbol: "doc.on.doc",
+        action: #selector(copyBVID)
+    )
+    private lazy var openLinkItem = item(
+        VideoCardMenuText.openInBrowser,
+        symbol: "globe",
+        action: #selector(openInBrowser)
+    )
     /// 「播放结束后」的单选项，顺序与 `PlaybackEndBehavior.allCases` 一致；`representedObject` 是原始值。
     private lazy var endBehaviorItems = PlaybackEndBehavior.allCases.map { behavior in
         let item = item(
@@ -213,7 +223,7 @@ final class PlayerActionMenuController: NSObject, NSMenuDelegate {
         menu.addItem(watchLaterItem)
         menu.addItem(danmakuItem)
         menu.addItem(.separator())
-        videoItems.forEach(menu.addItem)
+        [copyLinkItem, copyBVIDItem, openLinkItem].forEach(menu.addItem)
         menu.addItem(.separator())
         menu.addItem(.sectionHeader(title: AppStrings.localized("播放结束后")))
         endBehaviorItems.forEach(menu.addItem)
@@ -234,10 +244,10 @@ final class PlayerActionMenuController: NSObject, NSMenuDelegate {
     private func refreshItemStates() {
         watchLaterItem.isEnabled = actions?.canAddToWatchLater() == true
         danmakuItem.isEnabled = actions?.canPostDanmaku() == true
-        let hasVideo = actions?.bvid() != nil
-        for item in videoItems {
-            item.isEnabled = hasVideo
-        }
+        let hasLink = actions?.shareURL() != nil
+        copyLinkItem.isEnabled = hasLink
+        openLinkItem.isEnabled = hasLink
+        copyBVIDItem.isEnabled = actions?.bvid() != nil
         refreshChapters()
         // 偏好与当前视频无关，没有视频时也可以改；宿主第一次 `update` 之前没有意图，禁用。
         let selected = actions?.endBehavior()

@@ -54,7 +54,7 @@ struct FeedPaginationPresentation: Sendable, Equatable {
     var canLoadMore: Bool { tailIdentity != nil }
 }
 
-/// 拥有首页推荐、热门与最后一次搜索三份独立工作集，以及当前路由的请求 Task；搜索的四个分类共用一份，换分类即替换。
+/// 拥有首页推荐、热门与最后一次搜索三份独立工作集，以及当前路由的请求 Task；搜索换分类即替换同一工作集。
 ///
 /// 每个窗口两份：侧栏来源共用的一份，压栈搜索页专用的一份（只激活搜索工作集）。
 ///
@@ -270,12 +270,18 @@ public final class BrowseViewModel: AccountRevalidationParticipant {
         }
     }
 
+    /// 重新加载首载失败的请求；有旧内容时只重试当前路由可恢复的刷新失败。
     func retry(_ request: FeedRequest) {
-        guard
-            case .failed(let failedRequest, _) =
-                presentation(for: request).state,
-            failedRequest == request
-        else {
+        let presentation = presentation(for: request)
+        switch presentation.state {
+        case .failed(let failedRequest, _) where failedRequest == request:
+            break
+        case .loaded
+        where activeRequestIdentity == request && !presentation.isRefreshing
+            && presentation.refreshError?.isRetryable == true
+            && !isAwaitingAuthenticationRevalidation:
+            break
+        default:
             return
         }
         refresh(request)

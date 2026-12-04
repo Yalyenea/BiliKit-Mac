@@ -33,6 +33,7 @@ struct AppRootView: View {
             navigationCoordinator: navigationCoordinator,
             sources: window.sources,
             browseModel: browseModel,
+            programCatalog: window.programCatalog,
             videoModel: videoModel,
             commentsModel: commentsModel,
             danmakuModel: danmakuModel,
@@ -235,7 +236,7 @@ struct AppRootView: View {
             .popular
         case .search:
             window.searchSession.browseActivation
-        case .dynamic, .watchLater, .history, .follows, .favorites:
+        case .program, .dynamic, .watchLater, .history, .follows, .favorites:
             .inactive
         }
     }

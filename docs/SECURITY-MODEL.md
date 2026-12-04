@@ -42,6 +42,8 @@
   保存一个版本化 envelope（版本 3：Cookie 加 `access_token` 与 `refresh_token`）；解码后重新校验名称、domain、path、Secure、
   值字符与大小以及 token 形状（domain、path、Secure 来自上表由 `BiliAuth` 填写的值，这里只防 envelope 被改写）。读到只有
   Cookie 的版本 1 或不含 refresh_token 的版本 2 按损坏凭据删除，用户重新登录一次；旧版 App 读到版本 3 同样会删除它。
+- `just install` 的 ad-hoc 开发包同时满足 Dev Bundle ID 和显式开关时，才使用传统钥匙串及独立 service `com.shiinayane.BiliKit.dev.web-auth`。
+  该服务使用系统访问控制和同一份 envelope 校验；正式版仍使用 Data Protection Keychain。
 - 凭据类型的 `description`／Mirror 不展示值。UserDefaults、文件、fixture、日志、截图、崩溃信息、
   App 恢复状态和验证记录都不得出现 Cookie、QR key、token 或完整认证 URL。
 - Cookie、QR key、Keychain 类型、endpoint DTO 不越过 `BiliAuth`／`BiliAPI` 进入 Application 或 Feature。
@@ -130,6 +132,7 @@
   发请求、各自决定无凭据时怎么办，不共用一次响应。
   登录增强读取的响应里属于观看者的字段（名片的 `following`）只在请求实际带凭据发出时采用，匿名回退时按未知：
   否则未登录或读不到凭据时会把“未知”显示成“未关注”。
+  节目目录使用匿名索引 `/pgc/season/index/result`。节目详情和取流按账户读取，确认缺少凭据时可匿名请求，只有已认证的匹配响应提供续播。
   评论读取（根评论、楼中楼与对话）只发视频与动态的评论区：`type` 只能是 1（视频）、11（图文）、12（专栏）或 17（纯文字与
   转发动态），`oid` 是正整数；其他 `type` 在客户端拒绝，不发出请求（防动态数据里的评论区字段把读取引到没有实测过的对象）。
   动态流的下一页游标取自上一页响应，只接受 1–20 位十进制数字后才拼回 query。按 ID 读单条动态的 ID 来自正文与评论里的链接，
@@ -174,6 +177,7 @@
 
 - 仅 `POST https://api.bilibili.com:443/x/click-interface/web/heartbeat`；header 集合固定为 `Accept`、
   `Content-Type`、`Referer`、`User-Agent`，query 与表单字段按固定 schema 逐项校验并交叉核对。
+- 节目正片的 heartbeat 还必须核对作品 ID、剧集 ID、分类和由剧集 ID 生成的官方 Referer；试看不创建进度报告会话。
 - 只发送 `SESSDATA`，`bili_jct` 仅在 `BiliAuth` 内作为 `csrf` 注入表单。
 - 游客不创建写意图。403/412、认证、网络、解析或业务失败只关闭匹配的报告会话，不触发认证重校验，
   不影响 AVPlayer。进程内单并发，每窗口有界合并，最终退出边界优先。
@@ -281,11 +285,13 @@ Sparkle 更新网络，以及任何 redirect 后的主机。只认精确主机�
 | --- | --- | --- |
 | 媒体（DASH、progressive） | `BiliMediaCDNURLPolicy`：`bilivideo.com`／`bilivideo.cn`／`szbdyd.com` 及子域、`upos-*.akamaized.net` | DTO 映射时、bridge 读取 SIDX 前与 loopback 媒体资源构造时各检查一次；Range client 本身只执行 `PublicHTTPSURLPolicy`。响应须为精确 206 与起止一致的 `Content-Range`，正文逐字节计数、长度必须精确；媒体分段另核对 `Content-Range` 完整长度、不要求 `Content-Length`（部分 CDN 省略），progressive 另要求 `Content-Length` 与 `Content-Type`；SIDX 与 init（音频格式、HDR 档的动态范围）区间有上限，超限时不发请求。读取都先验证响应头再接收正文，超出区间立即取消。构造每个 Range 请求时统一去除调用方 headers 里的 `Cookie`／`Authorization` |
 | 字幕正文 | `SubtitleURLPolicy`：`https://aisubtitle.hdslb.com/bfs/...` | 正文 ≤ 2 MiB；新主机先失败关闭 |
-| 评论头像、表情、正文图片、链接前置图标，动态的作者头像、表情与图片（含专栏正文里的图），热搜图标 | `BiliBFSImageURLPolicy`：`i0`／`i1`／`i2.hdslb.com` 与相册域名 `album.biliimg.com` 的 `/bfs/` 路径（`http:` 与协议相对地址先升级为 HTTPS） | 拒绝 query、fragment、点段、编码分隔符；缩略参数写在 path 上，加参数后的地址再过一次同一规则；热搜图标不合规时只丢图标、保留文字 |
+| 评论头像、表情、正文图片、链接前置图标，动态的作者头像、表情与图片（含专栏正文里的图），热搜图标、番剧剧照 | `BiliBFSImageURLPolicy`：`i0`／`i1`／`i2.hdslb.com` 与相册域名 `album.biliimg.com` 的 `/bfs/` 路径（`http:` 与协议相对地址先升级为 HTTPS） | 拒绝 query、fragment、点段、编码分隔符；缩略参数写在 path 上，加参数后的地址再过一次同一规则；热搜图标或番剧剧照不合规时只丢图片、保留文字 |
 | 视频封面（含动态里内嵌的视频）与分段章节封面，卡片、侧栏账号、关注列表、UP 主名片与空间头部的头像 | 接口返回的 HTTPS URL（`http:`、协议相对地址升级为 HTTPS），映射时与图片管线请求前各过一次 `PublicHTTPSURLPolicy` | 由图片管线限制；加缩略参数后再过一次同一基线 |
 | 评论、简介与动态正文（含专栏正文）的外链 | 动态正文与专栏正文的链接只取 B 站标出的节点（专栏的链接卡片不取跳转地址，只显示标题）（视频节点的 BV 号、@ 的 MID，其余节点的 `jump_url` 按本行同一分类），不对纯文字另做识别；视频链接只回送合法 BVID（av 号在本地换算，不发请求），分 P 序号与起播秒数只取正整数；@ 成员与空间链接只允许正整数 MID，在应用内打开空间；动态链接只认 `t.bilibili.com/<id>`、视频页主机上的 `/opus/<id>` 与手机版 `/dynamic/<id>`，只回送通过 `DynamicID` 校验的 ID（query 与 fragment 不读），点击后按 ID 账户读取这条动态再进详情，未登录、读不到或回来的条目不是请求的那条时，打开在本地用这个 ID 拼出的 `https://t.bilibili.com/<id>`；专栏的旧式链接只认视频页主机上的 `/read/cv<正整数>`，点击后先按 cv 号账户读取动态 ID 再同上读条目，查不到时打开在本地用 cv 号拼出的 `https://www.bilibili.com/read/cv<号>`；搜索词链接的关键词是正文里显示的那段文字（按搜索规则规范化，为空或超过长度上限时不生成链接），不取 `pc_url` 里的参数，也不用接口给的标题与图标，在应用内压一层搜索结果页；纯文字里识别出的网址只认 `https`（`http` 仅在指向站内目标时升级），外链须先通过公开 HTTPS 复核才显示为链接；其余外链（含短链解析失败时回退的原短链）打开前都经公开 HTTPS 形状复核；动态卡片与详情的「在浏览器中打开」「拷贝链接」、旧版格式的专栏与没有评论区的动态，地址是在本地只用校验过的动态 ID（纯十进制数字，`DynamicID.webPageURL`）拼出的 `https://t.bilibili.com/<id>`，不取接口给的跳转地址 | 仅用户点击后交给系统 `OpenURLAction`；不预取、不解析 DNS、不附加凭据 |
 | 评论与简介短链 | 只认 `https://b23.tv/{1–16 位 ASCII 字母数字}`，请求时去掉 query 与 fragment；其他短链域名按评论外链处理 | 仅用户点击后发一次无凭据 `HEAD`（拒绝 redirect、短超时、不读正文），只读一次 3xx 的绝对或协议相对 `Location`，目标按评论外链同一规则分类；目标仍在 b23.tv（不论形状）、不是跳转或失败时，把原短链交给系统浏览器，不连续跟随；同一窗口同时只解析一个短链或动态链接，新点击、换视频或关窗取消，解析期间用户离开了点击时所在的页面则丢弃结果，关窗时释放 session；不记录短码与目标地址 |
 
+- 专栏中无法显示的段落与卡片的浏览器入口按当前专栏的 `DynamicID.webPageURL` 生成，用户点击后经系统 `OpenURLAction` 打开。
+- 番剧稿件反查只从官方节目页解析 EP，取流前核对节目和稿件身份，媒体仅接受匹配的服务端许可正片或独立试看。DRM、未知权限与不合规媒体失败关闭。
 - 弹幕分段与评论页须通过状态、Content-Type 与 2 MiB 上限，再交给解码器；JSON、protobuf、HTML 错误页和
   空响应不能互相降级解析。未知接口状态失败关闭。互动弹幕（`dm/web/view`）走同一套 protobuf 校验，上限 512 KiB；
   其中的 JSON `extra` 逐条限长解析，不合规只跳过这一条。远端图片只读关联视频封面 `arc_pic`：升级为 HTTPS 后须过

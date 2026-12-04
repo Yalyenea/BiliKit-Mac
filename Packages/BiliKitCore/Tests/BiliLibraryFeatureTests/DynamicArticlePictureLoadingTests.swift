@@ -8,8 +8,7 @@ import Testing
 
 @testable import BiliLibraryFeature
 
-/// 阅读栏的排版与按视野取图：排完即是整篇的高度（改字号后按它恢复位置），文本视图一直走 TextKit 2；打开长文时只请求
-/// 视野附近的图，滚到哪里再请求哪里；取不到的图滚动时不反复重试。
+/// 阅读栏的排版、返回专栏时的阅读位置与按视野取图；取不到的图滚动时不反复重试。
 @Suite
 @MainActor
 struct DynamicArticlePictureLoadingTests {
@@ -36,7 +35,10 @@ struct DynamicArticlePictureLoadingTests {
                 )
             }
         )
-        let controller = DynamicArticleReaderController(rendering: rendering)
+        let controller = DynamicArticleReaderController(
+            rendering: rendering,
+            readingPosition: DynamicArticleReadingPosition()
+        )
         let root = controller.rootView
         root.frame = CGRect(x: 0, y: 0, width: 800, height: 600)
         root.layoutSubtreeIfNeeded()
@@ -49,7 +51,8 @@ struct DynamicArticlePictureLoadingTests {
                 bodySize: DynamicArticleGeometry.defaultBodyFontSize
             ),
             onOpenLink: { _ in },
-            onOpenPictures: { _ in }
+            onOpenPictures: { _ in },
+            onOpenInBrowser: { _ in }
         )
 
         let layoutManager = try #require(root.textView.textLayoutManager)
@@ -59,6 +62,88 @@ struct DynamicArticlePictureLoadingTests {
         #expect(laidOut > root.scrollView.contentSize.height)
         #expect(root.textView.frame.height == laidOut)
         controller.tearDown()
+    }
+
+    @Test
+    func returningToAnOpenArticleKeepsThePassageInView() throws {
+        let rendering = DynamicCardRendering(
+            imagePipeline: RecordingArticleImageLoader(),
+            resolveURL: { reference, _ in reference.remoteURL }
+        )
+        let article = DynamicArticle(
+            id: try #require(DynamicID(rawValue: "1")),
+            title: "专栏标题",
+            blocks: (1...24).map { number in
+                .text(
+                    DynamicArticleText(
+                        content: CommentContent(
+                            message: String(repeating: "第\(number)段正文。", count: 36)
+                        ),
+                        styles: []
+                    ),
+                    alignment: .natural
+                )
+            }
+        )
+        let inputs = DynamicArticleReaderController.Inputs(
+            article: article,
+            title: article.title,
+            byline: "作者",
+            bodySize: DynamicArticleGeometry.defaultBodyFontSize
+        )
+        let position = DynamicArticleReadingPosition()
+
+        func mount(_ position: DynamicArticleReadingPosition) -> DynamicArticleReaderController {
+            let reader = DynamicArticleReaderController(
+                rendering: rendering,
+                readingPosition: position
+            )
+            reader.update(
+                inputs,
+                onOpenLink: { _ in },
+                onOpenPictures: { _ in },
+                onOpenInBrowser: { _ in }
+            )
+            reader.rootView.frame = CGRect(x: 0, y: 0, width: 800, height: 600)
+            reader.rootView.layoutSubtreeIfNeeded()
+            return reader
+        }
+
+        let original = mount(position)
+        let beginning = try #require(original.rootView.captureAnchor())
+        Self.scroll(original.rootView, toY: original.rootView.textView.frame.height / 2)
+        let passage = try #require(original.rootView.captureAnchor())
+        #expect(passage.characterIndex > beginning.characterIndex)
+        original.tearDown()
+
+        let returned = mount(position)
+        #expect(returned.rootView.captureAnchor()?.characterIndex == passage.characterIndex)
+        let originalText = returned.rootView.textView.string as NSString
+        let passageRange = originalText.paragraphRange(
+            for: NSRange(location: passage.characterIndex, length: 0)
+        )
+        returned.update(
+            .init(
+                article: article,
+                title: article.title,
+                byline: "作者",
+                bodySize: DynamicArticleGeometry.bodyFontSizes.upperBound
+            ),
+            onOpenLink: { _ in },
+            onOpenPictures: { _ in },
+            onOpenInBrowser: { _ in }
+        )
+        let zoomed = try #require(returned.rootView.captureAnchor())
+        let zoomedText = returned.rootView.textView.string as NSString
+        #expect(
+            zoomedText.paragraphRange(for: NSRange(location: zoomed.characterIndex, length: 0))
+                == passageRange
+        )
+        returned.tearDown()
+
+        let reopened = mount(DynamicArticleReadingPosition())
+        #expect(reopened.rootView.captureAnchor()?.characterIndex == beginning.characterIndex)
+        reopened.tearDown()
     }
 
     @Test
@@ -74,7 +159,10 @@ struct DynamicArticlePictureLoadingTests {
             title: nil,
             blocks: pictures.map { .pictures([$0]) }
         )
-        let controller = DynamicArticleReaderController(rendering: rendering)
+        let controller = DynamicArticleReaderController(
+            rendering: rendering,
+            readingPosition: DynamicArticleReadingPosition()
+        )
         let root = controller.rootView
         root.frame = CGRect(x: 0, y: 0, width: 800, height: 600)
         root.layoutSubtreeIfNeeded()
@@ -87,7 +175,8 @@ struct DynamicArticlePictureLoadingTests {
                 bodySize: DynamicArticleGeometry.defaultBodyFontSize
             ),
             onOpenLink: { _ in },
-            onOpenPictures: { _ in }
+            onOpenPictures: { _ in },
+            onOpenInBrowser: { _ in }
         )
         await Self.settle()
         let opened = loader.requested

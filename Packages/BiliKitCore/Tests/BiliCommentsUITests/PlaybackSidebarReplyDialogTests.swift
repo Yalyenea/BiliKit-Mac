@@ -96,6 +96,35 @@ struct PlaybackSidebarReplyDialogTests: PlaybackSidebarFixtures {
         #expect(visibleButton(CommentsUIStrings.localized("加载更多")) == nil)
     }
 
+    @Test
+    func loadedEmptyReplyPageExplainsTheAbsenceOfRepliesAndKeepsNavigation() {
+        var state = PlaybackCommentReplyState()
+        state.isExpanded = true
+        state.pageNumber = 2
+        state.totalCount = 30
+        let item = NativePlaybackCommentThreadItem()
+        configureThreadItem(
+            item,
+            with: NativePlaybackCommentThreadPresentation(
+                subject: .video(aid: 700_001),
+                thread: commentThread(id: 3, message: "根评论", replyCount: 30),
+                replyState: state,
+                writeAvailability: .unavailable
+            )
+        )
+
+        let message = CommentsUIStrings.localized("这一页没有可显示的回复")
+        #expect(
+            descendants(of: item.view).compactMap { $0 as? NSTextField }
+                .contains { !$0.isHidden && $0.stringValue == message }
+        )
+        let destinations = descendants(of: item.view).compactMap { $0 as? NSButton }
+            .filter { $0.isEnabled && !$0.isHiddenOrHasHiddenAncestor }
+            .compactMap { $0.accessibilityLabel() }
+        #expect(destinations.contains(CommentsUIStrings.localized("上一页")))
+        #expect(destinations.contains(CommentsUIStrings.localized("下一页")))
+    }
+
     /// 同一条目原地重配时，新出现的回复行带上淡入动画；回复不变的重配沿用原来的行、不重新淡入，复用后的首次配置不带。
     @Test
     func inPlaceReconfigureFadesInOnlyNewReplyRows() {

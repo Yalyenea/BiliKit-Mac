@@ -6,10 +6,10 @@ import SwiftUI
 /// 须与对应真实卡片一致（横排卡片不带头像，文字从左缘开始）。不读屏，读屏文案由外层骨架给出。
 package struct VideoCardSkeleton: View {
     private static let barCornerRadius: CGFloat = 4
-    private static let titleBarHeight: CGFloat = 18
-    private static let titleBarSpacing: CGFloat = 8
+    private static let titleBarHeight: CGFloat = 12
+    private static let titleBarSpacing: CGFloat = 7
     private static let secondTitleBarMaximumWidth: CGFloat = 180
-    private static let footerBarHeight: CGFloat = 14
+    private static let footerBarHeight: CGFloat = 10
     private static let footerBarMaximumWidth: CGFloat = 130
 
     private let size: CGSize

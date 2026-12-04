@@ -25,9 +25,8 @@ public struct FavoriteFolder: Identifiable, Sendable, Equatable {
 
 /// 收藏夹里的一条，由 BiliAPI 映射 `/x/v3/fav/resource/list` 的 `medias[]` 产生。
 ///
-/// 可以播放的条目（`unavailability` 为 nil）是普通视频：`id` 就是它的 BVID，标题、作者、时长与收藏时间都齐全。
-/// 不可用条目（合集、音频、番剧／影视、未知类型与已失效）可能缺这些字段，缺失时为 nil，由卡片省略或给占位；
-/// 它们的 `id` 只作卡片身份，有合规 BVID 时取 BVID，否则由接口的类型与条目 ID 拼出，不能用来播放。
+/// 普通视频的 `id` 就是它的 BVID，标题、作者与收藏时间都齐全。番剧、影视与不可用条目缺这些字段时为 nil，
+/// 由卡片省略或给占位。它们的 `id` 只作卡片身份，有合规 BVID 时取 BVID，否则由接口的类型与条目 ID 拼出。
 public struct FavoriteItem: Identifiable, Sendable, Equatable {
     public let id: String
     public let title: String?
@@ -36,8 +35,9 @@ public struct FavoriteItem: Identifiable, Sendable, Equatable {
     public let durationSeconds: Int?
     /// 收藏时间（`fav_time`）。
     public let favoritedAt: Date?
-    /// nil 表示可以进入播放。
+    /// nil 表示可以进入播放，由 `program` 区分番剧／影视与普通视频。
     public let unavailability: LibraryItemUnavailability?
+    public let program: LibraryProgram?
     /// 视频条目（接口 type 2，包括已失效的）的稿件 av 号，夹内移除用；合集、音频等其他类型为 nil，不能从夹内移除。
     public let videoAID: Int64?
 
@@ -49,7 +49,8 @@ public struct FavoriteItem: Identifiable, Sendable, Equatable {
         durationSeconds: Int?,
         favoritedAt: Date?,
         unavailability: LibraryItemUnavailability? = nil,
-        videoAID: Int64? = nil
+        videoAID: Int64? = nil,
+        program: LibraryProgram? = nil
     ) {
         self.id = id
         self.title = title
@@ -59,5 +60,6 @@ public struct FavoriteItem: Identifiable, Sendable, Equatable {
         self.favoritedAt = favoritedAt
         self.unavailability = unavailability
         self.videoAID = videoAID
+        self.program = program
     }
 }

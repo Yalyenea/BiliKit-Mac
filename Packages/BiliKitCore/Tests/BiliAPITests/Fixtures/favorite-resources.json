@@ -6,7 +6,7 @@
   {"id":40001,"type":21,"title":"一个合集","cover":"https://images.example.invalid/d.jpg","duration":0,"upper":{"mid":20004,"name":"合集作者","face":""},"attr":0,"fav_time":1700000300,"bvid":"","ogv":null},
   {"id":40002,"type":21,"title":"该合集已失效","cover":"","duration":0,"upper":null,"attr":0,"fav_time":0,"bvid":""},
   {"id":50001,"type":12,"title":"一段音频","cover":"https://images.example.invalid/e.jpg","duration":200,"upper":{"mid":20005,"name":"音频作者","face":""},"attr":0,"fav_time":1700000500,"bvid":""},
-  {"id":10006,"type":24,"title":"番剧一集","cover":"https://images.example.invalid/f.jpg","duration":1420,"upper":{"mid":20006,"name":"番剧出品","face":""},"attr":0,"fav_time":1700000600,"bvid":"BV1FavF6","ogv":{"type_name":"电影","type_id":2,"season_id":1}},
+  {"id":10006,"type":24,"title":"番剧一集","cover":"https://images.example.invalid/f.jpg","duration":1420,"upper":{"mid":20006,"name":"番剧出品","face":""},"attr":0,"fav_time":1700000600,"bvid":"BV1FavF6","ugc":{"first_cid":900006},"ogv":{"type_name":"电影","type_id":2,"season_id":1}},
   {"id":10007,"type":2,"title":"没有分类名的影视","cover":"https://images.example.invalid/g.jpg","duration":5400,"upper":{"mid":20007,"name":"影视出品","face":""},"attr":0,"fav_time":1700000700,"bvid":"BV1FavG7","ogv":{"type_name":"","season_id":2}},
   {"id":60001,"type":99,"title":"未知类型","cover":"","duration":0,"attr":0,"fav_time":1700000800},
   {"type":21,"title":"没有标识的合集","bvid":""}

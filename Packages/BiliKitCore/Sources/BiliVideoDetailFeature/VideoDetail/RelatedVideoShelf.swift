@@ -77,7 +77,7 @@ enum RelatedVideoShelfState: Equatable, Sendable {
 /// 封装在视图内，不拥有推荐请求、导航路径、播放器或认证生命周期。
 /// 加载、失败、空与已加载状态同高，播放页主区不随推荐状态改变视频尺寸。
 struct RelatedVideoShelf: View {
-    private typealias Shelf = VideoCardShelfGeometry
+    @Environment(\.videoCardShelfGeometry) private var geometry
 
     let state: RelatedVideoShelfState
     let onSelect: (String) -> Void
@@ -115,7 +115,7 @@ struct RelatedVideoShelf: View {
             scrollCommand: scrollCommand,
             fadesInOnCreation: fadesInOnCreation
         )
-        .frame(height: Shelf.viewportHeight)
+        .frame(height: geometry.viewportHeight)
     }
 
     private var failureShelf: some View {
@@ -129,7 +129,7 @@ struct RelatedVideoShelf: View {
                 .buttonStyle(.borderedProminent)
         }
         .frame(maxWidth: .infinity)
-        .frame(height: Shelf.viewportHeight)
+        .frame(height: geometry.viewportHeight)
     }
 
     private var unavailableShelf: some View {
@@ -138,13 +138,13 @@ struct RelatedVideoShelf: View {
             systemImage: "rectangle.stack"
         )
         .frame(maxWidth: .infinity)
-        .frame(height: Shelf.viewportHeight)
+        .frame(height: geometry.viewportHeight)
     }
 }
 
 /// 横排的外框：标题行与下方内容区；真实横排与播放页加载骨架共用，两者的布局一致。
 struct RelatedVideoShelfFrame<Header: View, Content: View>: View {
-    private typealias Shelf = VideoCardShelfGeometry
+    @Environment(\.videoCardShelfGeometry) private var geometry
 
     private let customHeader: Header
     private let content: Content
@@ -158,10 +158,10 @@ struct RelatedVideoShelfFrame<Header: View, Content: View>: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: geometry.headerSpacing) {
             customHeader
-                .frame(height: Shelf.headerHeight, alignment: .leading)
-                .padding(.horizontal, Shelf.contentInset)
+                .frame(height: VideoCardShelfGeometry.headerHeight, alignment: .leading)
+                .playbackShelfMargins()
 
             ZStack(alignment: .topLeading) {
                 content
@@ -172,32 +172,32 @@ struct RelatedVideoShelfFrame<Header: View, Content: View>: View {
 }
 
 /// 横排加载中的占位行：与真实横排同一几何的卡片骨架（无头像，与横排卡片一致），张数按可见宽度铺满
-/// （`NativeVideoShelfGeometry.placeholderCount`），与已加载的横排同高；不需要取图。
+/// （`VideoCardShelfGeometry.placeholderCount`），与已加载的横排同高；不需要取图。
 ///
 /// 首卡起点是安全区前缘加内容边距，与真实横排一致；骨架只在安全区内铺开并裁掉超出部分。
 struct RelatedVideoShelfLoadingRow: View {
-    private typealias Shelf = VideoCardShelfGeometry
+    @Environment(\.videoCardShelfGeometry) private var geometry
 
     var body: some View {
-        GeometryReader { geometry in
-            HStack(alignment: .top, spacing: Shelf.spacing) {
+        GeometryReader { viewport in
+            HStack(alignment: .top, spacing: geometry.spacing) {
                 ForEach(
-                    0..<NativeVideoShelfGeometry.placeholderCount(
-                        viewportWidth: geometry.size.width
+                    0..<geometry.placeholderCount(
+                        viewportWidth: viewport.size.width
                     ),
                     id: \.self
                 ) { _ in
                     VideoCardSkeleton(
-                        size: CGSize(width: Shelf.cardWidth, height: Shelf.cardHeight),
+                        size: CGSize(width: geometry.cardWidth, height: geometry.cardHeight),
                         showsAvatar: false
                     )
                 }
             }
-            .padding(.horizontal, Shelf.contentInset)
-            .frame(width: geometry.size.width, alignment: .leading)
+            .padding(.horizontal, geometry.contentInset)
+            .frame(width: viewport.size.width, alignment: .leading)
             .clipped()
         }
-        .frame(height: Shelf.viewportHeight, alignment: .topLeading)
+        .frame(height: geometry.viewportHeight, alignment: .topLeading)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(VideoDetailFeatureStrings.localized("正在加载相关视频"))
     }

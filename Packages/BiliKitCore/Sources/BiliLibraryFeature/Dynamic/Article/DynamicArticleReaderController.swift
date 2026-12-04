@@ -3,6 +3,12 @@ import BiliCommentsUI
 import BiliModels
 import BiliVideoCollectionUI
 
+/// 同一次专栏详情的正文位置，由详情模型持有，阅读栏在卸载与首次排版时交接。
+@MainActor
+final class DynamicArticleReadingPosition {
+    var anchor: DynamicArticleReaderRootView.Anchor?
+}
+
 /// 专栏阅读栏的 AppKit 部分：一个只读、可选择的 `NSTextView` 整篇显示 `DynamicArticleDocument`，栏宽限在阅读宽度、在视口里居中。
 ///
 /// 用 AppKit 而不用 SwiftUI `Text`：长文要跨段选择、复制，图片与表情是附件，链接要走评论的链接路由（理由同
@@ -13,8 +19,8 @@ import BiliVideoCollectionUI
 /// 文档建显示层；排版用 TextKit 2，每次重排与视口变化（含拖动改窗口大小时的重新折行）后把整篇排完，按附件所在的排版
 /// 片段摆放显示层（`positionPictures`）。图片按视野取（`updatePictureLoads`，摆放后与滚动时）：长文一打开就把全部图片一起下载会互相抢带宽，首屏的
 /// 图反而晚到，专栏里的动图一张就有一两 MiB；离开视野很远的图撤下以释放解码后的图，回来时重新取（缓存命中当帧上图）。`tearDown` 由 SwiftUI 包装在拆除时调用一次，取消
-/// 加载、清掉回调与 delegate，之后的 `update` 直接返回。只在主线程使用。改字号或栏宽时按视野顶端的那个字恢复位置：同一篇的
-/// 文字不变，只是排版变了。
+/// 加载、清掉回调与 delegate，之后的 `update` 直接返回。只在主线程使用。改字号或栏宽、以及同一次详情重新挂载时，
+/// 按视野顶端的那个字恢复位置。
 @MainActor
 final class DynamicArticleReaderController: NSObject, NSTextViewDelegate {
     /// 一次排版的输入；相同时 `update` 不重排。
@@ -27,6 +33,7 @@ final class DynamicArticleReaderController: NSObject, NSTextViewDelegate {
 
     let rootView = DynamicArticleReaderRootView()
     private let rendering: DynamicCardRendering
+    private let readingPosition: DynamicArticleReadingPosition
     private var inputs: Inputs?
     /// 排版时用的栏宽；视口变宽变窄跨过它时重排（图片按栏宽定尺寸）。
     private var laidOutColumn: CGFloat?
@@ -40,10 +47,12 @@ final class DynamicArticleReaderController: NSObject, NSTextViewDelegate {
     private var scrollObservers = NativeVideoNotificationObservers()
     private var onOpenLink: ((CommentLinkTarget) -> Void)?
     private var onOpenPictures: ((NativePlaybackCommentPictureGallery) -> Void)?
+    private var onOpenInBrowser: ((URL) -> Void)?
     private var isTornDown = false
 
-    init(rendering: DynamicCardRendering) {
+    init(rendering: DynamicCardRendering, readingPosition: DynamicArticleReadingPosition) {
         self.rendering = rendering
+        self.readingPosition = readingPosition
         super.init()
         rootView.textView.delegate = self
         rootView.viewportDidChange = { [weak self] in self?.viewportDidChange() }
@@ -56,24 +65,28 @@ final class DynamicArticleReaderController: NSObject, NSTextViewDelegate {
     func update(
         _ inputs: Inputs,
         onOpenLink: @escaping (CommentLinkTarget) -> Void,
-        onOpenPictures: @escaping (NativePlaybackCommentPictureGallery) -> Void
+        onOpenPictures: @escaping (NativePlaybackCommentPictureGallery) -> Void,
+        onOpenInBrowser: @escaping (URL) -> Void
     ) {
         guard !isTornDown else { return }
         self.onOpenLink = onOpenLink
         self.onOpenPictures = onOpenPictures
+        self.onOpenInBrowser = onOpenInBrowser
         guard inputs != self.inputs else { return }
         let isSameArticle = self.inputs?.article.id == inputs.article.id
         self.inputs = inputs
         layOut(keepingPosition: isSameArticle)
-        if !isSameArticle { rootView.scrollToTop() }
     }
 
     func tearDown() {
         isTornDown = true
+        // 未拿到视口的阅读栏可能刚挂载就被盖住，这时保留上次已有的锚点。
+        if let anchor = rootView.captureAnchor() { readingPosition.anchor = anchor }
         scrollObservers.removeAll()
         cancelLoads()
         onOpenLink = nil
         onOpenPictures = nil
+        onOpenInBrowser = nil
         rootView.viewportDidChange = nil
         rootView.textView.delegate = nil
     }
@@ -101,7 +114,7 @@ final class DynamicArticleReaderController: NSObject, NSTextViewDelegate {
     /// 按此刻的栏宽排整篇；视口还没有宽度时不排（图片会按 1pt 栏宽定尺寸），等 `viewportDidChange` 有了宽度再排。
     private func layOut(keepingPosition: Bool) {
         guard let inputs, let column else { return }
-        let anchor = keepingPosition ? rootView.captureAnchor() : nil
+        let anchor = keepingPosition ? rootView.captureAnchor() : readingPosition.anchor
         cancelLoads()
         for view in pictureViews { view.removeFromSuperview() }
         let document = DynamicArticleDocument(
@@ -122,7 +135,11 @@ final class DynamicArticleReaderController: NSObject, NSTextViewDelegate {
             return view
         }
         rootView.textView.textStorage?.setAttributedString(document.attributedString)
-        if let anchor { rootView.restore(anchor) }
+        if let anchor {
+            rootView.restore(anchor)
+        } else if !keepingPosition {
+            rootView.scrollToTop()
+        }
         positionPictures()
         startLoads(document)
     }
@@ -239,6 +256,11 @@ final class DynamicArticleReaderController: NSObject, NSTextViewDelegate {
 
     func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
         guard let document else { return false }
+        if let url = link as? URL {
+            // 正文降级入口仅允许当前专栏的固定网页，并由上层经系统打开，见 SECURITY-MODEL §4。
+            if url == inputs?.article.id.webPageURL { onOpenInBrowser?(url) }
+            return true
+        }
         if let index = DynamicArticleDocument.pictureIndex(for: link) {
             openPicture(at: index, in: document)
             return true

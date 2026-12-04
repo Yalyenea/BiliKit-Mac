@@ -3,58 +3,6 @@ import BiliUI
 import BiliVideoCollectionUI
 import SwiftUI
 
-/// 横排的分页与滚动换算；尺寸常量来自 `VideoCardShelfGeometry`。
-enum NativeVideoShelfGeometry {
-    private typealias Shelf = VideoCardShelfGeometry
-
-    static var stride: CGFloat { Shelf.cardWidth + Shelf.spacing }
-
-    /// 一次翻页跨过的卡片数。
-    ///
-    /// 两侧内容边距之间能完整放下的卡片（向下取整），至少 1 张。只算完整卡片，翻页后上一页最后露出的
-    /// 半张成为新一页的首张；与 `placeholderCount` 语义不同。
-    static func pageCapacity(viewportWidth: CGFloat) -> Int {
-        let availableWidth = max(Shelf.cardWidth, viewportWidth - Shelf.contentInset * 2)
-        return max(1, Int(floor((availableWidth + Shelf.spacing) / stride)))
-    }
-
-    /// 加载骨架铺满可见宽度所需的占位卡片数。
-    ///
-    /// 首卡起点在前缘内容边距处，按“到右缘为止排得下几张”向上取整，被右缘截断的半张也画，至少 1 张。
-    /// 与 `pageCapacity` 不同，它不扣尾部边距、也不只算完整卡片；右缘只露出卡片间距时多画的一张在视野外，
-    /// 由骨架裁掉。宽度不是有限值时按 1 张处理，下一次布局拿到真实宽度后再铺满。
-    static func placeholderCount(viewportWidth: CGFloat) -> Int {
-        guard viewportWidth.isFinite else { return 1 }
-        let visibleWidth = viewportWidth - Shelf.contentInset + Shelf.spacing
-        return max(1, Int(ceil(visibleWidth / stride)))
-    }
-
-    static func documentWidth(itemCount: Int) -> CGFloat {
-        guard itemCount > 0 else { return 0 }
-        return Shelf.contentInset * 2
-            + CGFloat(itemCount) * Shelf.cardWidth
-            + CGFloat(itemCount - 1) * Shelf.spacing
-    }
-
-    static func offset(for index: Int) -> CGFloat {
-        CGFloat(max(0, index)) * stride
-    }
-
-    /// 锚点卡片前面露出的上一张卡片宽度比例：露出一部分让人知道左边还有，又把位置留给后面几集。
-    static let anchorLeadingPeekFraction: CGFloat = 0.3
-
-    /// 让第 `index` 张卡片靠前缘、前面露出上一张一部分的逻辑偏移。
-    static func anchorOffset(for index: Int) -> CGFloat {
-        guard index > 0 else { return 0 }
-        return offset(for: index) - Shelf.cardWidth * anchorLeadingPeekFraction
-    }
-
-    static func nearestIndex(offset: CGFloat, itemCount: Int) -> Int {
-        guard itemCount > 0 else { return 0 }
-        return min(itemCount - 1, max(0, Int(round(max(0, offset) / stride))))
-    }
-}
-
 /// 让横排滚到某处的一次性请求（再点一次当前分页）；`serial` 变化才执行，同一请求重复传入不再动。
 struct NativeVideoShelfScrollCommand: Equatable {
     enum Target: Equatable {
@@ -71,6 +19,7 @@ struct NativeVideoShelfScrollCommand: Equatable {
 ///
 /// `contentIdentity` 变化时即使卡片 ID 相同也整体替换内容：旧卡片的在途封面请求作废，横排回到起点。
 struct NativeVideoShelfView: NSViewRepresentable {
+    @Environment(\.videoCardShelfGeometry) private var geometry
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.isEnabled) private var isEnabled
 
@@ -93,6 +42,7 @@ struct NativeVideoShelfView: NSViewRepresentable {
 
     func makeCoordinator() -> Coordinator {
         Coordinator(
+            geometry: geometry,
             contentIdentity: contentIdentity,
             items: items,
             anchorID: anchorID,
@@ -116,6 +66,7 @@ struct NativeVideoShelfView: NSViewRepresentable {
         context: Context
     ) {
         context.coordinator.update(
+            geometry: geometry,
             contentIdentity: contentIdentity,
             items: items,
             anchorID: anchorID,
@@ -144,6 +95,7 @@ struct NativeVideoShelfView: NSViewRepresentable {
         private let scrollView = NativeVideoShelfScrollView()
         private let collectionView = NativeVideoShelfCollectionView()
         private let layout = NSCollectionViewFlowLayout()
+        private var geometry: VideoCardShelfGeometry
         private let imagePipeline: any NativeVideoImageLoading
         private let configuredItems = NSHashTable<NativeVideoCollectionItem>.weakObjects()
         private var dataSource: NSCollectionViewDiffableDataSource<Int, String>?
@@ -176,6 +128,7 @@ struct NativeVideoShelfView: NSViewRepresentable {
         private static let revealDuration: TimeInterval = 0.15
 
         init(
+            geometry: VideoCardShelfGeometry,
             contentIdentity: String,
             items: [NativeVideoCardPresentation],
             anchorID: String?,
@@ -188,6 +141,7 @@ struct NativeVideoShelfView: NSViewRepresentable {
             onSelect: @escaping (String) -> Void,
             cardMenu: @escaping (NativeVideoCardPresentation) -> NativeVideoCardMenu?
         ) {
+            self.geometry = geometry
             self.contentIdentity = contentIdentity
             contents = NativeCardContents(items)
             self.anchorID = anchorID
@@ -204,18 +158,7 @@ struct NativeVideoShelfView: NSViewRepresentable {
 
         func makeScrollView() -> NativeVideoShelfScrollView {
             layout.scrollDirection = .horizontal
-            layout.itemSize = NSSize(
-                width: VideoCardShelfGeometry.cardWidth,
-                height: VideoCardShelfGeometry.cardHeight
-            )
-            layout.minimumInteritemSpacing = VideoCardShelfGeometry.spacing
-            layout.minimumLineSpacing = VideoCardShelfGeometry.spacing
-            layout.sectionInset = NSEdgeInsets(
-                top: 0,
-                left: VideoCardShelfGeometry.contentInset,
-                bottom: VideoCardShelfGeometry.bottomInset,
-                right: VideoCardShelfGeometry.contentInset
-            )
+            applyLayoutGeometry()
 
             collectionView.collectionViewLayout = layout
             collectionView.delegate = self
@@ -296,6 +239,7 @@ struct NativeVideoShelfView: NSViewRepresentable {
         }
 
         func update(
+            geometry: VideoCardShelfGeometry,
             contentIdentity: String,
             items: [NativeVideoCardPresentation],
             anchorID: String?,
@@ -315,6 +259,7 @@ struct NativeVideoShelfView: NSViewRepresentable {
             self.onSelect = onSelect
             self.cardMenu = cardMenu
             applyInteractionState(isInteractionEnabled, reconfiguresCards: true)
+            updateGeometry(geometry)
             let updatedContents = NativeCardContents(items)
             let plan = NativeVideoGridUpdatePlan(
                 previousIDs: contents.orderedIDs,
@@ -500,6 +445,31 @@ struct NativeVideoShelfView: NSViewRepresentable {
             }
         }
 
+        private func applyLayoutGeometry() {
+            layout.itemSize = NSSize(
+                width: geometry.cardWidth,
+                height: geometry.cardHeight
+            )
+            layout.minimumInteritemSpacing = geometry.spacing
+            layout.minimumLineSpacing = geometry.spacing
+            layout.sectionInset = NSEdgeInsets(
+                top: 0,
+                left: geometry.contentInset,
+                bottom: geometry.bottomInset,
+                right: geometry.contentInset
+            )
+        }
+
+        private func updateGeometry(_ geometry: VideoCardShelfGeometry) {
+            guard self.geometry != geometry else { return }
+            // 尺寸变化时按卡片跨度换算偏移，让当前看到的卡片留在原处；集合视图和键盘选择继续复用。
+            let cardPosition = currentLogicalOffsetX / self.geometry.stride
+            self.geometry = geometry
+            applyLayoutGeometry()
+            resizeDocument(invalidateLayout: true)
+            applyLogicalScrollOffset(cardPosition * geometry.stride, animated: false)
+        }
+
         private func resizeDocument(invalidateLayout: Bool) {
             guard !isReset, !isResizingDocument else { return }
             isResizingDocument = true
@@ -508,9 +478,9 @@ struct NativeVideoShelfView: NSViewRepresentable {
             let targetSize = NSSize(
                 width: max(
                     viewport.width,
-                    NativeVideoShelfGeometry.documentWidth(itemCount: contents.orderedIDs.count)
+                    geometry.documentWidth(itemCount: contents.orderedIDs.count)
                 ),
-                height: max(viewport.height, VideoCardShelfGeometry.viewportHeight)
+                height: max(viewport.height, geometry.viewportHeight)
             )
             let sizeChanged =
                 NativeViewportSize.differs(collectionView.frame.width, targetSize.width)
@@ -549,7 +519,7 @@ struct NativeVideoShelfView: NSViewRepresentable {
 
         private var maximumLogicalOffsetX: CGFloat {
             NativeVideoScrollCoordinateSpace.maximumLogicalOffset(
-                documentLength: NativeVideoShelfGeometry.documentWidth(
+                documentLength: geometry.documentWidth(
                     itemCount: contents.orderedIDs.count
                 ),
                 viewportLength: scrollView.contentSize.width,
@@ -560,13 +530,13 @@ struct NativeVideoShelfView: NSViewRepresentable {
 
         private func page(by direction: Int) {
             userMovedSinceAnchor = true
-            let current = NativeVideoShelfGeometry.nearestIndex(
+            let current = geometry.nearestIndex(
                 offset: currentLogicalOffsetX,
                 itemCount: contents.orderedIDs.count
             )
-            let capacity = NativeVideoShelfGeometry.pageCapacity(
+            let capacity = geometry.pageCapacity(
                 viewportWidth: max(
-                    VideoCardShelfGeometry.cardWidth,
+                    geometry.cardWidth,
                     scrollView.contentSize.width
                         - max(0, scrollView.contentInsets.left)
                         - max(0, scrollView.contentInsets.right)
@@ -596,13 +566,13 @@ struct NativeVideoShelfView: NSViewRepresentable {
             of id: String?
         ) -> (start: CGFloat, end: CGFloat, visibleStart: CGFloat, visibleEnd: CGFloat)? {
             guard let id, let index = contents.orderedIDs.firstIndex(of: id) else { return nil }
-            let start = NativeVideoShelfGeometry.offset(for: index)
+            let start = geometry.offset(for: index)
             let visibleStart = currentLogicalOffsetX
             let visibleWidth =
-                scrollView.contentSize.width - VideoCardShelfGeometry.contentInset * 2
+                scrollView.contentSize.width - geometry.contentInset * 2
             return (
                 start,
-                start + VideoCardShelfGeometry.cardWidth,
+                start + geometry.cardWidth,
                 visibleStart,
                 visibleStart + visibleWidth
             )
@@ -633,7 +603,7 @@ struct NativeVideoShelfView: NSViewRepresentable {
             }
             pendingAnchorScroll = false
             applyLogicalScrollOffset(
-                NativeVideoShelfGeometry.anchorOffset(for: index),
+                geometry.anchorOffset(for: index),
                 animated: animated
             )
         }
@@ -642,7 +612,7 @@ struct NativeVideoShelfView: NSViewRepresentable {
             guard !contents.orderedIDs.isEmpty else { return }
             let targetIndex = min(contents.orderedIDs.count - 1, max(0, index))
             applyLogicalScrollOffset(
-                NativeVideoShelfGeometry.offset(for: targetIndex),
+                geometry.offset(for: targetIndex),
                 animated: animated
             )
         }

@@ -250,6 +250,49 @@ struct AuthenticationViewModelTests {
 
     @Test
     @MainActor
+    func failurePresentationExplainsTheOperationThatActuallyFailed() async throws {
+        let login = makeModel(
+            AuthenticationServiceStub(requestStates: [.failed(.serviceUnavailable)])
+        )
+        login.startLogin()
+        await login.waitForCurrentTask()
+
+        let restore = makeModel(
+            AuthenticationServiceStub(restoreState: .failed(.serviceUnavailable))
+        )
+        restore.restoreIfNeeded()
+        await restore.waitForCurrentTask()
+
+        let logout = makeModel(
+            AuthenticationServiceStub(
+                restoreState: .signedIn(nil),
+                logoutState: .failed(.credentialUnavailable)
+            )
+        )
+        logout.restoreIfNeeded()
+        await logout.waitForCurrentTask()
+        logout.logout()
+        await logout.waitForCurrentTask()
+
+        #expect(login.statusTitle == AuthFeatureStrings.localized("登录未完成"))
+        #expect(login.retryButtonTitle == AuthFeatureStrings.localized("重新生成二维码"))
+        #expect(restore.statusTitle == AuthFeatureStrings.localized("暂时无法确认登录状态"))
+        #expect(restore.retryButtonTitle == AuthFeatureStrings.localized("重新检查登录状态"))
+        #expect(
+            restore.failureDetail(for: .serviceUnavailable)
+                != login.failureDetail(for: .serviceUnavailable)
+        )
+        #expect(logout.statusTitle == AuthFeatureStrings.localized("无法退出登录"))
+        #expect(logout.retryButtonTitle == AuthFeatureStrings.localized("重试退出"))
+        #expect(logout.sessionState == .signedIn(nil))
+
+        let announcement = try #require(logout.statusAnnouncement)
+        #expect(announcement.contains(logout.statusTitle))
+        #expect(announcement.contains(logout.failureDetail(for: .credentialUnavailable)))
+    }
+
+    @Test
+    @MainActor
     func restoreFailureCanExplicitlyClearLocalCredentials() async {
         let service = AuthenticationServiceStub(
             restoreState: .failed(.network),

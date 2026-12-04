@@ -24,6 +24,10 @@ struct PopularNativeGridView: View {
             items: cards.cards(for: content.items, make: { Self.makePresentation($0) }),
             accessibilityLabel: BrowseFeatureStrings.localized("热门视频", locale: locale),
             tailState: content.tailState,
+            decorations: NativeVideoGridDecorations(
+                topAccessory: nil,
+                scrollToTopLabel: BrowseFeatureStrings.localized("返回顶部", locale: locale)
+            ),
             host: host,
             onNearEnd: content.loadMore,
             onSelect: content.select,

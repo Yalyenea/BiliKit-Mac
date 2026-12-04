@@ -49,6 +49,8 @@ struct PopularTabRoot: View {
 /// 并宿主绑定会话的工具栏搜索框（AppKit）、分类分段与当前分类的排序、筛选控件。两处只差传进来的会话、Browse 模型与网格
 /// 依赖，不另写一份搜索页。
 struct SearchTabRoot: View {
+    @State private var usesCompactCategoryPicker = false
+
     let title: LocalizedStringResource
     @Bindable var session: VideoSearchSession
     let model: BrowseViewModel
@@ -57,43 +59,50 @@ struct SearchTabRoot: View {
     let trendingSearchModel: TrendingSearchViewModel
     let searchHistory: SearchHistoryStore
     let searchSuggestionSource: SearchSuggestionSource
+    let searchFocus: ToolbarSearchFocus
     let onSelect: (String) -> Void
     let onOpenLink: VideoSearchView.OpenLink
     let onOpenUser: VideoSearchView.OpenUser
+    let onOpenProgram: VideoSearchView.OpenProgram
 
     var body: some View {
         VideoSearchView(
             model: model,
             submittedSearchCriteria: session.submittedCriteria,
-            hasActiveFilters: session.filterSelection.activeFilterCount > 0,
+            programScope: session.category == .program ? session.programScope : nil,
+            resultsContext: SearchResultsContext(session: session).map { AnyView($0) },
             gridHost: gridHost,
             imageLoader: imagePipeline,
             startPageContext: startPageContext,
             onSelect: onSelect,
             onOpenLink: onOpenLink,
             onOpenUser: onOpenUser,
+            onOpenProgram: onOpenProgram,
+            onSelectProgramScope: session.selectProgramScope,
             onClearFilters: session.clearFilters
         )
+        .onGeometryChange(for: Bool.self) { geometry in
+            geometry.size.width < ToolbarSearchFieldLayout.compactCategoryWidth
+        } action: { isCompact in
+            usesCompactCategoryPicker = isCompact
+        }
         .navigationTitle(Text(title))
         .toolbar(removing: .title)
         .toolbar {
             ToolbarItem(placement: .principal) {
-                ToolbarSearchField(
-                    text: $session.draft,
-                    prompt: AppStrings.localized("搜索 B 站"),
-                    history: { searchHistory.entries },
-                    suggestionSource: searchSuggestionSource,
-                    onSubmit: session.submit,
-                    onSelectSuggestion: session.search(keyword:)
-                )
-                .frame(
-                    minWidth: ToolbarSearchFieldLayout.minimumWidth,
-                    idealWidth: ToolbarSearchFieldLayout.idealWidth,
-                    maxWidth: ToolbarSearchFieldLayout.idealWidth
-                )
+                HStack(spacing: ToolbarSearchFieldLayout.compactCategorySpacing) {
+                    searchField
+                    if usesCompactCategoryPicker {
+                        // 与搜索框同属 principal 项，排序和筛选溢出时分类仍可直接操作。
+                        SearchCategoryPicker(session: session, usesCompactLayout: true)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                }
             }
             ToolbarItemGroup(placement: .primaryAction) {
-                SearchCategoryPicker(session: session)
+                if !usesCompactCategoryPicker {
+                    SearchCategoryPicker(session: session, usesCompactLayout: false)
+                }
                 switch session.category {
                 case .all, .video:
                     SearchToolbarControls(
@@ -113,9 +122,28 @@ struct SearchTabRoot: View {
                         selection: session.userOrder,
                         onSelect: session.selectUserOrder
                     )
+                case .program:
+                    EmptyView()
                 }
             }
         }
+    }
+
+    private var searchField: some View {
+        ToolbarSearchField(
+            text: $session.draft,
+            prompt: AppStrings.localized("搜索 B 站"),
+            history: { searchHistory.entries },
+            suggestionSource: searchSuggestionSource,
+            focus: searchFocus,
+            onSubmit: session.submit,
+            onSelectSuggestion: session.search(keyword:)
+        )
+        .frame(
+            minWidth: ToolbarSearchFieldLayout.minimumWidth,
+            idealWidth: ToolbarSearchFieldLayout.idealWidth,
+            maxWidth: ToolbarSearchFieldLayout.idealWidth
+        )
     }
 
     /// 历史以读取闭包交出，只在起始页里求值，这里不读 `entries`。
@@ -147,6 +175,7 @@ struct WatchLaterTabRoot: View {
     let gridHost: NativeVideoGridHostContext
     /// BV 号与列表给的第一个分 P 的 CID（没有时为 nil），后者只用来提前请求播放清单。
     let onSelect: (String, Int64?) -> Void
+    let onOpenProgram: LibraryProgramOpening
     let onPresentAuthentication: () -> Void
 
     var body: some View {
@@ -156,6 +185,7 @@ struct WatchLaterTabRoot: View {
             accountState: accountState,
             gridHost: gridHost,
             onSelect: onSelect,
+            onOpenProgram: onOpenProgram,
             onPresentAuthentication: onPresentAuthentication,
             toolbarControls: AnyView(WatchLaterToolbarControls(session: session))
         )
@@ -185,6 +215,7 @@ struct FavoritesTabRoot: View {
     let accountState: AccountPresentationState
     let gridHost: NativeVideoGridHostContext
     let onSelect: (String) -> Void
+    let onOpenProgram: LibraryProgramOpening
     let onPresentAuthentication: () -> Void
 
     var body: some View {
@@ -193,6 +224,7 @@ struct FavoritesTabRoot: View {
             accountState: accountState,
             gridHost: gridHost,
             onSelect: onSelect,
+            onOpenProgram: onOpenProgram,
             onPresentAuthentication: onPresentAuthentication,
             toolbarControls: AnyView(FavoritesToolbarControls(model: model))
         )
@@ -355,6 +387,7 @@ struct HistoryTabRoot: View {
     let gridHost: NativeVideoGridHostContext
     /// BV 号与列表给的第一个分 P 的 CID（没有时为 nil），后者只用来提前请求播放清单。
     let onSelectVideo: (String, Int64?) -> Void
+    let onOpenProgram: LibraryProgramOpening
     /// 专栏经评论的链接路由打开（`CommentLinkTarget.article`）。
     let onOpenLink: WatchHistoryView.OpenLink
     let onPresentAuthentication: () -> Void
@@ -365,6 +398,7 @@ struct HistoryTabRoot: View {
             accountState: accountState,
             gridHost: gridHost,
             onSelectVideo: onSelectVideo,
+            onOpenProgram: onOpenProgram,
             onOpenLink: onOpenLink,
             onPresentAuthentication: onPresentAuthentication,
             categoryControl: AnyView(WatchHistoryToolbarControls(session: session))

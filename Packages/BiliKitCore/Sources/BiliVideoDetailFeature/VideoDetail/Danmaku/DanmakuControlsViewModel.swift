@@ -1,22 +1,33 @@
 import BiliApplication
 import Observation
 
-/// 只保存用户可见的弹幕开关，并把视频 lifecycle 交给 presentation port。
+/// 持有窗口的弹幕显示设置；弹幕会话、缓存和渲染由 presentation port 管理。
 ///
-/// 它不拥有 protobuf、分段缓存、时间线或 renderer；`reset` 必须停止整条会话而非只隐藏画面。
+/// `reset` 停止整条会话，显示设置留给窗口内下一条视频。
 @MainActor
 @Observable
 public final class DanmakuControlsViewModel: AccountRevalidationParticipant {
+    /// 用户可以独立设置的三种弹幕位置；可见组合归弹幕控制模型。
+    enum DisplayMode: CaseIterable, Hashable {
+        case scrolling
+        case top
+        case bottom
+    }
+
     public private(set) var isEnabled = true
-    public private(set) var showsScrolling = true
-    public private(set) var showsTop = true
-    public private(set) var showsBottom = true
+    private var visibleModes = Set(DisplayMode.allCases)
     public private(set) var speedLevel: DanmakuSpeedLevel
     public private(set) var opacity: DanmakuOpacity
     public private(set) var displayArea: DanmakuDisplayArea
     public private(set) var density: DanmakuDensity
     public private(set) var mergesDuplicates: Bool
     public private(set) var authenticationRevalidationGeneration = 0
+
+    public var showsScrolling: Bool { isVisible(.scrolling) }
+    public var showsTop: Bool { isVisible(.top) }
+    public var showsBottom: Bool { isVisible(.bottom) }
+
+    var hasMultipleVisibleModes: Bool { visibleModes.count > 1 }
 
     public var canAdjustDensity: Bool {
         displayArea == .full
@@ -90,21 +101,38 @@ public final class DanmakuControlsViewModel: AccountRevalidationParticipant {
     }
 
     public func setShowsScrolling(_ shows: Bool) {
-        guard showsScrolling != shows else { return }
-        showsScrolling = shows
-        applyModeVisibility()
+        setVisible(shows, for: .scrolling)
     }
 
     public func setShowsTop(_ shows: Bool) {
-        guard showsTop != shows else { return }
-        showsTop = shows
-        applyModeVisibility()
+        setVisible(shows, for: .top)
     }
 
     public func setShowsBottom(_ shows: Bool) {
-        guard showsBottom != shows else { return }
-        showsBottom = shows
-        applyModeVisibility()
+        setVisible(shows, for: .bottom)
+    }
+
+    func isVisible(_ mode: DisplayMode) -> Bool {
+        visibleModes.contains(mode)
+    }
+
+    /// 面板与写入共用这一条规则，让总开关保持「至少显示一种」的含义。
+    func canChangeVisibility(of mode: DisplayMode) -> Bool {
+        hasMultipleVisibleModes || !isVisible(mode)
+    }
+
+    func setVisible(_ visible: Bool, for mode: DisplayMode) {
+        guard isVisible(mode) != visible, canChangeVisibility(of: mode) else { return }
+        if visible {
+            visibleModes.insert(mode)
+        } else {
+            visibleModes.remove(mode)
+        }
+        presentation.setModeVisibility(
+            scrolling: showsScrolling,
+            top: showsTop,
+            bottom: showsBottom
+        )
     }
 
     public func setSpeedLevel(_ speedLevel: DanmakuSpeedLevel) {
@@ -142,13 +170,5 @@ public final class DanmakuControlsViewModel: AccountRevalidationParticipant {
         mergesDuplicates = merges
         presentation.setMergesDuplicates(merges)
         saveMergesDuplicates(merges)
-    }
-
-    private func applyModeVisibility() {
-        presentation.setModeVisibility(
-            scrolling: showsScrolling,
-            top: showsTop,
-            bottom: showsBottom
-        )
     }
 }

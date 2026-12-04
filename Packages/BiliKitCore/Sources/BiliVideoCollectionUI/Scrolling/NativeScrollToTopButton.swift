@@ -23,12 +23,13 @@ package final class NativeScrollToTopButton {
 
     /// `label` 是调用方已本地化的读屏名称与提示。
     package init(label: String) {
-        button = NSButton(
+        let control = NativeScrollToTopControl(
             image: NSImage(systemSymbolName: "arrow.up", accessibilityDescription: label)
                 ?? NSImage(),
             target: nil,
             action: nil
         )
+        button = control
         visibility = NativeFadingVisibility(button)
         button.imagePosition = .imageOnly
         button.imageScaling = .scaleProportionallyDown
@@ -38,6 +39,7 @@ package final class NativeScrollToTopButton {
         } else {
             button.bezelStyle = .circular
         }
+        control.configureSurface()
         button.setAccessibilityLabel(label)
         button.toolTip = label
     }
@@ -62,5 +64,34 @@ package final class NativeScrollToTopButton {
             width: Geometry.buttonSize,
             height: Geometry.buttonSize
         )
+    }
+}
+
+/// 回顶按钮的 AppKit 衬底与图标外观；由 `NativeScrollToTopButton` 持有，事件仍由滚动视图处理。
+@MainActor
+private final class NativeScrollToTopControl: NSButton {
+    /// 固定衬底让箭头在深浅封面和交界处都清晰，保留少量下方颜色以贴合浮动外观。
+    private static let surfaceOpacity: CGFloat = 0.9
+    private static let borderWidth: CGFloat = 0.5
+
+    func configureSurface() {
+        wantsLayer = true
+        layer?.cornerRadius = NativeScrollToTopButton.Geometry.buttonSize / 2
+        layer?.borderWidth = Self.borderWidth
+        contentTintColor = .labelColor
+        refreshSurfaceColors()
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        refreshSurfaceColors()
+    }
+
+    private func refreshSurfaceColors() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            layer?.backgroundColor =
+                NSColor.windowBackgroundColor.withAlphaComponent(Self.surfaceOpacity).cgColor
+            layer?.borderColor = NSColor.separatorColor.cgColor
+        }
     }
 }

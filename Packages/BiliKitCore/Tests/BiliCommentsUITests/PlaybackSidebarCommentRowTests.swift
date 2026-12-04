@@ -522,6 +522,71 @@ struct PlaybackSidebarCommentRowTests: PlaybackSidebarFixtures {
         #expect(summary != nil)
     }
 
+    @Test
+    @MainActor
+    func expandingAndCollapsingRepliesKeepKeyboardFocusOnTheThread() throws {
+        let item = NativePlaybackCommentThreadItem()
+        let subject = CommentSubjectIdentity.video(aid: 700_001)
+        let thread = commentThread(
+            id: 3,
+            message: "正文",
+            replyCount: 1,
+            preview: [comment(id: 31, rootID: 3, message: "回复")]
+        )
+        func show(_ replyState: PlaybackCommentReplyState?) {
+            configureThreadItem(
+                item,
+                with: NativePlaybackCommentThreadPresentation(
+                    subject: subject,
+                    thread: thread,
+                    replyState: replyState,
+                    writeAvailability: .unavailable
+                )
+            )
+        }
+        show(nil)
+        let window = NSWindow(
+            contentRect: item.view.bounds,
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        window.contentView = item.view
+        defer { window.contentView = NSView() }
+        let panel = try #require(
+            descendants(of: item.view).compactMap { $0 as? NativePlaybackCommentRepliesPanelView }
+                .first
+        )
+        func visiblePanelButton() throws -> NSButton {
+            let visible = panel.subviews.compactMap { $0 as? NSButton }.filter { !$0.isHidden }
+            try #require(visible.count == 1)
+            return try #require(visible.first)
+        }
+
+        let expand = try visiblePanelButton()
+        try #require(window.makeFirstResponder(expand))
+        try #require(window.firstResponder === expand)
+
+        var expanded = PlaybackCommentReplyState()
+        expanded.isExpanded = true
+        expanded.replies = thread.replyPreview
+        expanded.totalCount = 1
+        expanded.isEnd = true
+        show(expanded)
+        let collapse = try visiblePanelButton()
+        #expect(window.firstResponder === collapse)
+
+        try #require(window.makeFirstResponder(collapse))
+        show(nil)
+        #expect(window.firstResponder === expand)
+
+        let outside = NSTextView()
+        item.view.addSubview(outside)
+        try #require(window.makeFirstResponder(outside))
+        show(expanded)
+        #expect(window.firstResponder === outside)
+    }
+
     /// 头像角标按种类、根评论或回复、屏幕倍数与外观渲染一次，之后共用同一张图；深浅色各有一张。
     @Test
     @MainActor

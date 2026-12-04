@@ -2,7 +2,7 @@ import BiliModels
 import BiliNetworking
 import Foundation
 
-/// 专栏与用户搜索（`search/type`）的 `data`，由 `BiliAPIClient.search(request:)` 映射为 `SearchResultPage`。
+/// 番剧影视、专栏与用户搜索（`search/type`）的 `data`，由 `BiliAPIClient.search(request:)` 映射为 `SearchResultPage`。
 ///
 /// 页码信息必填、不合规时整页失败（风控页没有这些字段，不会被当成“没有结果”）；没有结果时专栏 `result` 是空数组，用户
 /// 没有 `result` 字段（实测），两者都按空页处理。条目逐条宽松解码，映射失败的条目丢弃。

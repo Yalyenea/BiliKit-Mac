@@ -97,35 +97,15 @@ extension BiliAPIClient {
             )
         }
 
-        guard let durl = payload.durl else {
-            throw BiliAPIError.noPlayableMedia
-        }
-        let segment: DURLPayload
-        switch durl {
-        case .empty:
-            throw BiliAPIError.unsupportedProgressiveMedia(.empty)
-        case .multiple:
-            throw BiliAPIError.unsupportedProgressiveMedia(.multipleSegments)
-        case .single(let payload):
-            segment = payload
-        }
-        guard payload.hasProgressiveMP4Format else {
-            throw BiliAPIError.unsupportedProgressiveMedia(.unsupportedContainer)
-        }
         if resolved.authorizationProvenance == .authenticated {
             try requireAuthenticatedSessionEpoch(playbackSessionEpoch)
         }
-        let media = PlaybackMedia.progressive(try segment.model())
-        return VideoPlayback(
-            media: media,
-            mediaHeaders: [
-                "Referer": referer,
-                "User-Agent": userAgent
-            ],
+        return playbackResult(
+            media: .progressive(try payload.progressiveSource()),
+            referer: referer,
             resumeMetadata:
                 resolved.authorizationProvenance == .authenticated
-                ? payload.resumeMetadata : nil,
-            mediaExpiresAt: Self.mediaExpiry(of: media)
+                ? payload.resumeMetadata : nil
         )
     }
 
@@ -230,28 +210,15 @@ extension BiliAPIClient {
         referer: String
     ) async throws -> VideoPlayback {
         let video = try DASHVideoLadder(dash.video)
-        let remoteAudio = dash.audio ?? []
-        let audio = try remoteAudio.filter { $0.audioCodec == .aac }.map {
-            try $0.model(kind: .audio)
-        }
-        // `dash.audio` 为 null 或空是稿件本身没有声音，只播视频；列出了音频却没有 AAC 才算不支持。
-        guard remoteAudio.isEmpty || !audio.isEmpty else { throw BiliAPIError.noAACAudio }
         var audioTracks: [PlaybackAudioTrack] = []
         // 没有原声就没有可以并列的配音，不请求配音目录里的语言。
-        if !audio.isEmpty {
-            audioTracks.append(
-                .original(
-                    representations: audio,
-                    dolby: dash.originalDolbyAudio,
-                    dolbyIsAtmos: dash.dolbyAudioIsAtmos,
-                    lossless: dash.originalLosslessAudio
-                )
-            )
+        if let original = try dash.originalAudioTrack() {
+            audioTracks.append(original)
             if authorizationProvenance == .authenticated {
                 try requireAuthenticatedSessionEpoch(playbackSessionEpoch)
                 audioTracks += try await machineGeneratedAudioTracks(
                     catalog: payload.languageCatalog,
-                    originalAudio: audio,
+                    originalAudio: original.representations,
                     bvid: bvid,
                     cid: cid,
                     quality: quality,
@@ -261,24 +228,33 @@ extension BiliAPIClient {
             }
         }
 
-        let media = PlaybackMedia.dash(
-            PlaybackManifest(
-                videoRepresentations: video.primary,
-                fallbackVideoRepresentations: video.fallback,
-                hdrVideoCandidates: video.hdrCandidates,
-                audioTracks: audioTracks
-            )
+        return playbackResult(
+            media: .dash(video.manifest(audioTracks: audioTracks)),
+            referer: referer,
+            resumeMetadata:
+                authorizationProvenance == .authenticated
+                ? payload.resumeMetadata : nil
         )
-        return VideoPlayback(
+    }
+
+    /// 两种取流结果都只给 CDN 固定的网页 Referer 与 User-Agent，并用相同规则计算媒体有效期。
+    ///
+    /// 账户凭据只进 API 请求，不能进入播放头部（见 SECURITY-MODEL §4）。
+    func playbackResult(
+        media: PlaybackMedia,
+        referer: String,
+        resumeMetadata: PlaybackResumeMetadata? = nil,
+        programAccess: ProgramPlaybackAccess? = nil
+    ) -> VideoPlayback {
+        VideoPlayback(
             media: media,
             mediaHeaders: [
                 "Referer": referer,
                 "User-Agent": userAgent
             ],
-            resumeMetadata:
-                authorizationProvenance == .authenticated
-                ? payload.resumeMetadata : nil,
-            mediaExpiresAt: Self.mediaExpiry(of: media)
+            resumeMetadata: resumeMetadata,
+            mediaExpiresAt: Self.mediaExpiry(of: media),
+            programAccess: programAccess
         )
     }
 

@@ -291,9 +291,9 @@ final class NativeVideoCardView: NativeInteractiveCardView {
     private var ownerNameWidthCache = NativeVideoSingleLineWidthCache()
     private let titleFont = NSFont.systemFont(
         ofSize: NSFont.preferredFont(forTextStyle: .title3).pointSize,
-        weight: .medium
+        weight: .semibold
     )
-    private let footerFont = NSFont.preferredFont(forTextStyle: .body)
+    private let footerFont = NSFont.preferredFont(forTextStyle: .callout)
     private let textRenderer = NativeVideoCardTextRenderer()
     /// 正在播放的强调底色，放在最底层，与悬停底色、描边互不覆盖。
     private let nowPlayingFill = CALayer()
@@ -346,6 +346,7 @@ final class NativeVideoCardView: NativeInteractiveCardView {
         cover.configure(
             metrics: presentation.coverMetrics,
             trailingText: presentation.coverTrailingText,
+            progressFraction: presentation.coverProgressFraction,
             badgeText: badgeText,
             isDimmed: !presentation.isActivatable
         )

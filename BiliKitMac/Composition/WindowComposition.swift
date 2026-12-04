@@ -26,6 +26,7 @@ final class WindowComposition {
     let benchmarkAuthenticationOwnerID = UUID()
     let navigationCoordinator: AppNavigationCoordinator
     let browseModel: BrowseViewModel
+    let programCatalog: ProgramCatalogModel
     let videoModel: VideoViewModel
     let commentsModel: PlaybackCommentsViewModel
     let danmakuModel: DanmakuControlsViewModel
@@ -110,6 +111,8 @@ final class WindowComposition {
         let browseModel = BrowseViewModel(
             useCase: FeedUseCase(repository: adapters.feedRepository)
         )
+        let programCatalog = ProgramCatalogModel(repository: adapters.programCatalogRepository)
+        self.programCatalog = programCatalog
         let videoModel = VideoViewModel(
             useCase: VideoUseCase(repository: adapters.videoRepository),
             playback: adapters.playback,
@@ -423,6 +426,7 @@ final class WindowComposition {
         self.dynamicSession = dynamicSession
         let sources = AppSources(
             browseModel: browseModel,
+            programCatalog: programCatalog,
             dynamicSession: dynamicSession,
             watchLaterModel: watchLaterModel,
             watchLaterSession: watchLaterSession,
@@ -468,6 +472,9 @@ final class WindowComposition {
                 addToWatchLater: { bvid in accountWrites.addToWatchLater(bvid: bvid) },
                 continuePlayback: { [navigationCoordinator] bvid, preferredCID in
                     navigationCoordinator.continuePlayback(bvid, preferredCID: preferredCID)
+                },
+                continueProgram: { [navigationCoordinator] reference in
+                    navigationCoordinator.continueProgram(reference)
                 },
                 playerHost: playerHostOwner
             )
@@ -618,7 +625,18 @@ final class WindowComposition {
         let playback = adapters.playback
         let timeline = adapters.playbackTimeline
         return AppPlaybackSession(
-            start: { videoModel.select($0) },
+            start: { intent in
+                switch intent.target {
+                case .video:
+                    videoModel.select(intent)
+                case .program(let reference):
+                    videoModel.selectProgram(
+                        reference,
+                        startSeconds: intent.preferredStartSeconds,
+                        repository: adapters.programRepository
+                    )
+                }
+            },
             stop: {
                 videoModel.reset()
                 danmakuModel.reset()
@@ -646,6 +664,12 @@ final class WindowComposition {
                 let snapshot = timeline.currentTimelineSnapshot
                 guard videoModel.isPresenting(snapshot), let identity = snapshot.identity else {
                     return nil
+                }
+                if let program = videoModel.presentedProgramPlayback {
+                    return PlaybackSelectionIntent(
+                        program: .episode(program.episode.id),
+                        preferredStartSeconds: Int(snapshot.positionSeconds)
+                    )
                 }
                 return PlaybackSelectionIntent(
                     bvid: identity.bvid,

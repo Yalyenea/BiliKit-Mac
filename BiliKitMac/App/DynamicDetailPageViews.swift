@@ -33,7 +33,78 @@ struct DynamicDetailDestinationView: View {
             onSetLiked: onSetLiked
         )
         .historyPageBackground()
-        .navigationTitle("动态")
+        .navigationTitle(model.isShowingArticle ? Text("专栏") : Text("动态"))
+        .toolbar {
+            if model.hasReadableArticle {
+                ToolbarItem(placement: .primaryAction) {
+                    ArticleReaderFontSizeControl(fontSize: articleFontSize)
+                        .id(model.itemID)
+                }
+            }
+        }
+    }
+}
+
+/// 专栏工具栏里的字号入口；只持有浮层状态，菜单命令与按钮共用进程级字号偏好。
+private struct ArticleReaderFontSizeControl: View {
+    @Environment(\.locale) private var locale
+    @State private var isPresented = false
+    let fontSize: ArticleReaderFontSizeStore
+
+    private static let inset: CGFloat = 12
+    private static let spacing: CGFloat = 8
+    private static let valueMinimumWidth: CGFloat = 52
+
+    var body: some View {
+        let title = AppStrings.localized("字号", locale: locale)
+        let number = Double(fontSize.bodyFontSize).formatted(
+            .number.precision(.fractionLength(0...1)).locale(locale)
+        )
+        let value = AppStrings.localized("\(number) pt", locale: locale)
+        Button {
+            isPresented = true
+        } label: {
+            ViewThatFits(in: .horizontal) {
+                Label(value, systemImage: "textformat.size")
+                    .labelStyle(.titleAndIcon)
+                    .monospacedDigit()
+                    .fixedSize(horizontal: true, vertical: false)
+                Label(title, systemImage: "textformat.size")
+                    .labelStyle(.iconOnly)
+            }
+        }
+        .accessibilityLabel(title)
+        .accessibilityValue(value)
+        .help(Text(verbatim: "\(title) · \(value)"))
+        .popover(isPresented: $isPresented, arrowEdge: .bottom) {
+            VStack(alignment: .leading, spacing: Self.spacing) {
+                Text(title)
+                    .font(.headline)
+                    .accessibilityAddTraits(.isHeader)
+                HStack(spacing: Self.spacing) {
+                    Button("缩小", systemImage: "minus") { fontSize.decrease() }
+                        .labelStyle(.iconOnly)
+                        .help(Text("缩小"))
+                        .disabled(!fontSize.canDecrease)
+
+                    Text(value)
+                        .font(.callout.weight(.semibold).monospacedDigit())
+                        .frame(minWidth: Self.valueMinimumWidth)
+
+                    Button("放大", systemImage: "plus") { fontSize.increase() }
+                        .labelStyle(.iconOnly)
+                        .help(Text("放大"))
+                        .disabled(!fontSize.canIncrease)
+                }
+                .buttonStyle(.bordered)
+
+                Button("实际大小") { fontSize.reset() }
+                    .buttonStyle(.borderless)
+                    .disabled(fontSize.isDefault)
+            }
+            .controlSize(.small)
+            .padding(Self.inset)
+        }
     }
 }
 

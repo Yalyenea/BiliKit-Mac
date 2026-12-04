@@ -35,9 +35,11 @@ public enum WatchHistoryContent: Sendable, Equatable {
     /// `firstPageCID` 是第一个分 P 的 CID，只作提前请求播放清单的提示（见 docs/ARCHITECTURE.md「播放页布局」）：历史里
     /// 的 CID 是上次看到的那一 P，只在那一 P 是第一个分 P 时给出，其余为 nil。
     case video(bvid: String, progressSeconds: Int, durationSeconds: Int, firstPageCID: Int64?)
+    /// 番剧或影视；进度是上次看到的秒数，可用于继续观看，已完播或没有进度时为 nil。
+    case program(LibraryProgram, progressSeconds: Int?, durationSeconds: Int?)
     /// 专栏：按 cv 号查出动态 ID 后在阅读栏打开。
     case article(cv: Int64)
-    /// 应用里打不开的条目（番剧、课程、直播等），显示为标明原因的不可用卡片。
+    /// 应用里打不开的条目（无法定位的番剧、课程、直播等），显示为标明原因的不可用卡片。
     case unavailable(LibraryItemUnavailability)
 }
 

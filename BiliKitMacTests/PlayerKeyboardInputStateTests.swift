@@ -7,8 +7,7 @@ import Testing
 
 /// 左右键短按跳转、长按临时变速且两者互斥，旧按键与生命周期取消不会结束新的按压。
 ///
-/// 音量键的系统重复按间隔限速，离散快捷键不重复；只有启用、无修饰键、事件来自播放窗口且焦点不在可编辑文本上时
-/// 才接管按键。
+/// 音量键的系统重复按间隔限速，离散快捷键不重复；本地监听仅接管来自播放窗口、未被当前焦点控件领走的按键。
 struct PlayerKeyboardInputStateTests {
     @Test
     func shortAndLongPressAreMutuallyExclusiveAndRepeatIndependent() throws {
@@ -125,13 +124,15 @@ struct PlayerKeyboardInputStateTests {
 
     @Test
     @MainActor
-    func onlyTextInputTakesPlayerKeys() {
+    func focusedActionsAndTextInputsOwnPlayerKeys() {
         let editableText = NSTextView()
         let editableField = NSTextField()
         let readOnlyText = NSTextView()
         readOnlyText.isEditable = false
         let selectableList = NSCollectionView()
         selectableList.isSelectable = true
+        let disabledButton = NSButton()
+        disabledButton.isEnabled = false
 
         func ownsKeys(_ responder: NSResponder?) -> Bool {
             PlayerKeyboardShortcutController.focusedResponderOwnsKeys(responder)
@@ -139,13 +140,156 @@ struct PlayerKeyboardInputStateTests {
 
         #expect(ownsKeys(editableText))
         #expect(ownsKeys(editableField))
-        // 点击或程序交还焦点的按钮、列表不拦截空格与方向键（关闭预览回到缩略图、点推荐列表空白）。
-        #expect(!ownsKeys(NSButton()))
+        #expect(ownsKeys(NSButton()))
+        #expect(!ownsKeys(disabledButton))
         #expect(!ownsKeys(selectableList))
         #expect(!ownsKeys(readOnlyText))
         #expect(!ownsKeys(NSView()))
         #expect(!ownsKeys(nil))
     }
+
+    @Test
+    @MainActor
+    func regularPlaybackYieldsToFocusedCommentActions() throws {
+        let shortcuts = PlayerKeyboardShortcutController()
+        let content = NSView()
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 640, height: 360),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        window.contentView = content
+        let player = NSView()
+        content.addSubview(player)
+        shortcuts.anchorView = player
+        shortcuts.setPlayerFocusRoot(player, restrictsShortcutsToPlayer: false)
+        let pagerButton = FocusableCommentButton()
+        content.addSubview(pagerButton)
+        let threadAction = FocusableCommentAction()
+        threadAction.setAccessibilityElement(true)
+        threadAction.setAccessibilityRole(.button)
+        content.addSubview(threadAction)
+
+        let playerButton = FocusableCommentButton()
+        player.addSubview(playerButton)
+        var playbackToggles = 0
+        var composerOpens = 0
+        shortcuts.onTogglePlayback = {
+            playbackToggles += 1
+            return nil
+        }
+        shortcuts.onOpenDanmakuComposer = { composerOpens += 1 }
+        shortcuts.startMonitoring()
+        defer { shortcuts.stopMonitoring() }
+
+        func sendActivationKeys() throws {
+            // 事件只在本进程交给 AppKit，验证实际本地监听器，不依赖前台窗口或系统键盘设置。
+            for (characters, keyCode): (String, UInt16) in [(" ", 49), ("\r", 36)] {
+                for eventType: NSEvent.EventType in [.keyDown, .keyUp] {
+                    let event = try #require(
+                        NSEvent.keyEvent(
+                            with: eventType,
+                            location: .zero,
+                            modifierFlags: [],
+                            timestamp: ProcessInfo.processInfo.systemUptime,
+                            windowNumber: window.windowNumber,
+                            context: nil,
+                            characters: characters,
+                            charactersIgnoringModifiers: characters,
+                            isARepeat: false,
+                            keyCode: keyCode
+                        )
+                    )
+                    NSApp.sendEvent(event)
+                }
+            }
+        }
+
+        for action in [pagerButton as NSView, threadAction] {
+            try #require(window.makeFirstResponder(action))
+            try #require(window.firstResponder === action)
+            #expect(shortcuts.yieldsToFocusedResponder(in: window))
+            try sendActivationKeys()
+        }
+        #expect(playbackToggles == 0)
+        #expect(composerOpens == 0)
+
+        try #require(window.makeFirstResponder(playerButton))
+        #expect(!shortcuts.yieldsToFocusedResponder(in: window))
+        try sendActivationKeys()
+        #expect(playbackToggles == 1)
+        #expect(composerOpens == 1)
+
+        let readOnlyText = NSTextView()
+        readOnlyText.isEditable = false
+        content.addSubview(readOnlyText)
+        try #require(window.makeFirstResponder(readOnlyText))
+        #expect(!shortcuts.yieldsToFocusedResponder(in: window))
+    }
+
+    @Test
+    @MainActor
+    func programShortcutsYieldToTheEpisodeSidebarAndEditableText() {
+        let shortcuts = PlayerKeyboardShortcutController()
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 640, height: 360),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        let container = NSView()
+        window.contentView = container
+        let player = NSView()
+        container.addSubview(player)
+        let anchor = NSView()
+        player.addSubview(anchor)
+        shortcuts.anchorView = anchor
+        let sidebar = NSTextView()
+        sidebar.isEditable = false
+        container.addSubview(sidebar)
+        let playerControl = NSTextView()
+        playerControl.isEditable = false
+        player.addSubview(playerControl)
+
+        #expect(window.makeFirstResponder(sidebar))
+        #expect(!shortcuts.yieldsToFocusedResponder(in: window))
+        shortcuts.setPlayerFocusRoot(player, restrictsShortcutsToPlayer: true)
+        #expect(shortcuts.yieldsToFocusedResponder(in: window))
+
+        #expect(window.makeFirstResponder(playerControl))
+        #expect(!shortcuts.yieldsToFocusedResponder(in: window))
+        playerControl.isEditable = true
+        #expect(shortcuts.yieldsToFocusedResponder(in: window))
+
+        let fullScreen = NSWindow(
+            contentRect: window.frame,
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        let fullScreenContent = NSView()
+        fullScreen.contentView = fullScreenContent
+        shortcuts.isPresentingFullScreen = true
+        #expect(shortcuts.yieldsToFocusedResponder(in: fullScreen))
+        anchor.removeFromSuperview()
+        fullScreenContent.addSubview(anchor)
+        #expect(!shortcuts.yieldsToFocusedResponder(in: fullScreen))
+        #expect(shortcuts.yieldsToFocusedResponder(in: window))
+    }
+}
+
+/// 系统分页按钮的第一响应者，不读取测试机的全键盘控制偏好。
+@MainActor
+private final class FocusableCommentButton: NSButton {
+    override var acceptsFirstResponder: Bool { true }
+}
+
+/// 评论行自绘的按钮角色与焦点契约，避免测试依赖评论区视图树。
+@MainActor
+private final class FocusableCommentAction: NSView {
+    override var acceptsFirstResponder: Bool { true }
+    override func isAccessibilityEnabled() -> Bool { true }
 }
 
 /// 取出按下左右键时安排的长按计时 ID；没有安排长按就记录失败。

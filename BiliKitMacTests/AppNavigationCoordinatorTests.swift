@@ -51,7 +51,7 @@ struct AppNavigationCoordinatorTests {
         var events: [String] = []
         var pendingCompletion: (() -> Void)?
         let coordinator = makeNavigationCoordinator(
-            startPlayback: { events.append("start:\($0.bvid)") },
+            startPlayback: { events.append("start:\($0.bvid ?? "")") },
             stopPlayback: { events.append("stop") },
             pausePlayback: {
                 events.append("pause")
@@ -121,7 +121,7 @@ struct AppNavigationCoordinatorTests {
         var events: [String] = []
         var pendingCompletion: (() -> Void)?
         let coordinator = makeNavigationCoordinator(
-            startPlayback: { events.append("start:\($0.bvid)") },
+            startPlayback: { events.append("start:\($0.bvid ?? "")") },
             stopPlayback: { events.append("stop") },
             pausePlayback: {
                 events.append("pause")
@@ -186,7 +186,7 @@ struct AppNavigationCoordinatorTests {
     func replacementKeepsSourceWhileOrderingSideEffects() {
         var events: [String] = []
         let coordinator = makeNavigationCoordinator(
-            startPlayback: { events.append("start:\($0.bvid)") },
+            startPlayback: { events.append("start:\($0.bvid ?? "")") },
             stopPlayback: { events.append("stop") },
             transitionPage: { direction, change, completion in
                 events.append("transition:\(direction)")
@@ -391,7 +391,9 @@ struct AppNavigationCoordinatorTests {
         let space = makeUploaderSpace()
         var events: [String] = []
         let coordinator = makeNavigationCoordinator(
-            startPlayback: { events.append("start:\($0.bvid) context:\(space.owner != nil)") },
+            startPlayback: {
+                events.append("start:\($0.bvid ?? "") context:\(space.owner != nil)")
+            },
             stopPlayback: { events.append("stop") },
             uploaderSpace: space
         )
@@ -497,7 +499,7 @@ struct AppNavigationCoordinatorTests {
     func emptyBVIDDoesNotCreatePlaybackState() {
         var events: [String] = []
         let coordinator = makeNavigationCoordinator(
-            startPlayback: { events.append("start:\($0.bvid)") },
+            startPlayback: { events.append("start:\($0.bvid ?? "")") },
             stopPlayback: { events.append("stop") },
             uploaderSpace: makeUploaderSpace()
         )

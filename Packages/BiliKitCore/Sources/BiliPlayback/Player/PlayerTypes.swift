@@ -7,10 +7,11 @@ import Foundation
 public struct PlaybackRequest: Sendable, Equatable {
     public let media: PlaybackMedia
     public let mediaHeaders: [String: String]
-    /// DASH 起播位置，item 就绪时即位于该处。
+    /// 起播位置。
     ///
-    /// 写入 master playlist 的 `EXT-X-START`；progressive 单文件没有 playlist，忽略此值、从头播放。
+    /// DASH 写入 `EXT-X-START`，允许续播的单文件在就绪后定位。
     public let startPositionSeconds: Double?
+    let allowsProgressiveResume: Bool
     /// 媒体地址最早的过期时刻（`VideoPlayback.mediaExpiresAt`）；nil 时不做过期检查。
     public let mediaExpiresAt: Date?
 
@@ -18,12 +19,14 @@ public struct PlaybackRequest: Sendable, Equatable {
         media: PlaybackMedia,
         mediaHeaders: [String: String] = [:],
         startPositionSeconds: Double? = nil,
-        mediaExpiresAt: Date? = nil
+        mediaExpiresAt: Date? = nil,
+        allowsProgressiveResume: Bool = false
     ) {
         self.media = media
         self.mediaHeaders = mediaHeaders
         self.startPositionSeconds = startPositionSeconds
         self.mediaExpiresAt = mediaExpiresAt
+        self.allowsProgressiveResume = allowsProgressiveResume
     }
 }
 

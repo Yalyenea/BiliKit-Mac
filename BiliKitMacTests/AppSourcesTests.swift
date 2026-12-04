@@ -28,7 +28,7 @@ struct AppSourcesTests {
         )
     }
 
-    /// 顶部无标题的一组是搜索、首页、热门、动态（动态要求账户，但未登录也显示），带标题的「资料库」组依次是稍后再看、观看历史，之后是只在登录后显示的
+    /// 顶部无标题的一组是搜索、首页、热门、番剧影视、动态（动态要求账户，但未登录也显示），带标题的「资料库」组依次是稍后再看、观看历史，之后是只在登录后显示的
     /// 「关注」与「收藏夹」组；侧栏顺序就是各段依次展开。
     @Test
     func sidebarGroupsSourcesUnderFixedSections() {
@@ -37,7 +37,7 @@ struct AppSourcesTests {
         #expect(sources.sections.map(\.group) == [.browse, .library, .follows, .favorites])
         #expect(
             sources.sections.map { $0.sources.map(\.id) } == [
-                [.search, .home, .popular, .dynamic], [.watchLater, .history], [.follows],
+                [.search, .home, .popular, .program, .dynamic], [.watchLater, .history], [.follows],
                 [.favorites]
             ]
         )
@@ -106,6 +106,7 @@ struct AppSourcesTests {
         (.favorites, .signedIn(accountID: nil), .favorites),
         (.follows, .signedOut, .home),
         (.follows, .signedIn(accountID: 8), .follows),
+        (.program, .signedOut, .program),
         (.dynamic, .signedOut, .dynamic),
         (.watchLater, .signedOut, .watchLater),
         (.history, .signedOut, .history)
@@ -345,6 +346,7 @@ struct AppSourcesTests {
     ) -> AppSources {
         AppSources(
             browseModel: browseModel,
+            programCatalog: ProgramCatalogModel(repository: EmptyProgramCatalogRepository()),
             dynamicSession: DynamicFeedSession(
                 model: dynamicModel,
                 cardRendering: DynamicCardRendering(

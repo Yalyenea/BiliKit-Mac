@@ -68,11 +68,13 @@ struct CommentLinkOpener {
     }
 
     private func openPlayback(_ intent: PlaybackSelectionIntent) {
-        if let seconds = videoModel.inPlaceStartSeconds(
-            for: intent,
-            currentPlaybackBVID: navigationCoordinator.currentPlaybackBVID
-        ) {
-            seekPlayback(intent.bvid, seconds)
+        if let bvid = intent.bvid,
+            let seconds = videoModel.inPlaceStartSeconds(
+                for: intent,
+                currentPlaybackBVID: navigationCoordinator.currentPlaybackBVID
+            )
+        {
+            seekPlayback(bvid, seconds)
         } else {
             navigationCoordinator.openPlayback(intent)
         }

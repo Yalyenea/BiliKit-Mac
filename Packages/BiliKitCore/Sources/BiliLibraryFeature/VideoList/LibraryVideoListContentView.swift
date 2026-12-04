@@ -20,6 +20,7 @@ struct LibraryVideoListText {
         let description: String
         let clearTitle: String
         let clear: () -> Void
+        var additionalClear: (title: String, action: () -> Void)? = nil
     }
 
     let signInTitle: String
@@ -34,7 +35,7 @@ struct LibraryVideoListText {
     let gridAccessibilityLabel: String
     /// 只有显式继续策略的来源给出；停止策略的来源没有显式继续入口。
     let manualContinue: ManualContinue?
-    /// 只在来源有筛选或关键词在起作用时给出（稍后再看）；为 nil 时空结果用普通空态。
+    /// 只在来源有筛选或关键词在起作用时给出；为 nil 时空结果用普通空态。
     var filteredEmpty: FilteredEmpty? = nil
 }
 
@@ -166,6 +167,9 @@ struct LibraryListContentView<
                 Text(filteredEmpty.description)
             } actions: {
                 Button(filteredEmpty.clearTitle, action: filteredEmpty.clear)
+                if let additionalClear = filteredEmpty.additionalClear {
+                    Button(additionalClear.title, action: additionalClear.action)
+                }
             }
         } else {
             unfilteredEmptyList(canLoadMore: canLoadMore, loadMoreError: loadMoreError)

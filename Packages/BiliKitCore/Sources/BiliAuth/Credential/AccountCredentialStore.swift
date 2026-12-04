@@ -22,18 +22,42 @@ enum AccountCredentialStoreError: Error, Sendable, Equatable {
     case operationFailed(OSStatus)
 }
 
-/// 登录凭据的唯一持久化 adapter，使用不可同步、仅本机解锁时可读的 Data Protection Keychain。
+/// 登录凭据的唯一持久化 adapter。
 ///
-/// `operations` 是 Security.framework 的系统边界，默认为 `SystemKeychainOperations`。
+/// 每个进程按包配置选定一种钥匙串，正式渠道的隔离与可访问性规则见 SECURITY-MODEL §1。
 struct KeychainAccountCredentialStore: AccountCredentialStoring, Sendable {
     /// 固定的 item 名称，不含 UID（见 SECURITY-MODEL §1）；改动等于换一个 item，旧登录态不迁移。
     static let service = "com.shiinayane.BiliKitMac.web-auth"
     static let account = "web-credential"
 
-    private let operations: any KeychainOperating
+    /// 进程固定使用的钥匙串及其凭据命名空间。
+    enum Backend: Sendable, Equatable {
+        case dataProtection
+        case localDevelopment
 
-    init(operations: any KeychainOperating = SystemKeychainOperations()) {
+        static let current = select(
+            bundleID: Bundle.main.bundleIdentifier,
+            localDevelopmentSetting: Bundle.main.object(
+                forInfoDictionaryKey: "BiliKitLocalDevelopmentKeychain"
+            ) as? String
+        )
+
+        /// 同时核对开发版身份和显式配置，正式包不能选用本地开发条目。
+        static func select(bundleID: String?, localDevelopmentSetting: String?) -> Self {
+            bundleID == "com.shiinayane.BiliKit.dev" && localDevelopmentSetting == "YES"
+                ? .localDevelopment : .dataProtection
+        }
+    }
+
+    private let operations: any KeychainOperating
+    private let backend: Backend
+
+    init(
+        operations: any KeychainOperating = SystemKeychainOperations(),
+        backend: Backend = .current
+    ) {
         self.operations = operations
+        self.backend = backend
     }
 
     func load() throws -> AccountCredential? {
@@ -63,11 +87,17 @@ struct KeychainAccountCredentialStore: AccountCredentialStoring, Sendable {
             throw AccountCredentialStoreError.corruptCredential
         }
 
+        var update: [String: Any] = [
+            kSecAttrLabel as String: backend == .localDevelopment
+                ? "BiliKit Dev 登录凭据" : "BiliKit 登录凭据",
+            kSecValueData as String: encoded
+        ]
+        // 传统钥匙串使用自己的访问控制；设备绑定的可访问性属性只适用于 Data Protection Keychain。
+        if backend == .dataProtection {
+            update[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        }
         var attributes = baseQuery
-        attributes[kSecAttrAccessible as String] =
-            kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-        attributes[kSecAttrLabel as String] = "BiliKit 登录凭据"
-        attributes[kSecValueData as String] = encoded
+        attributes.merge(update) { _, value in value }
 
         let addStatus = operations.add(attributes)
         guard addStatus == errSecDuplicateItem else {
@@ -75,12 +105,6 @@ struct KeychainAccountCredentialStore: AccountCredentialStoring, Sendable {
             return
         }
 
-        let update: [String: Any] = [
-            kSecAttrAccessible as String:
-                kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
-            kSecAttrLabel as String: "BiliKit 登录凭据",
-            kSecValueData as String: encoded
-        ]
         try Self.requireSuccess(
             operations.update(query: baseQuery, attributes: update)
         )
@@ -95,10 +119,11 @@ struct KeychainAccountCredentialStore: AccountCredentialStoring, Sendable {
     private var baseQuery: [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: Self.service,
+            kSecAttrService as String: backend == .localDevelopment
+                ? "com.shiinayane.BiliKit.dev.web-auth" : Self.service,
             kSecAttrAccount as String: Self.account,
             kSecAttrSynchronizable as String: false,
-            kSecUseDataProtectionKeychain as String: true
+            kSecUseDataProtectionKeychain as String: backend == .dataProtection
         ]
     }
 

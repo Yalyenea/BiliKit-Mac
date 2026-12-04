@@ -224,6 +224,27 @@ struct EmptyTrendingSearchRepository: TrendingSearchRepository {
     func trendingSearchKeywords(limit: Int) async throws -> [TrendingSearchKeyword] { [] }
 }
 
+/// 番剧影视目录 port 的空替身，保留调用方请求的页码。
+struct EmptyProgramCatalogRepository: ProgramCatalogRepository {
+    func programCatalog(
+        category: ProgramCatalogCategory,
+        page: Int
+    ) async throws -> ProgramCatalogPage {
+        ProgramCatalogPage(pageNumber: page, items: [], hasMore: false)
+    }
+}
+
+/// 没有注入节目数据的窗口测试不会从网络解析或播放节目。
+struct EmptyProgramRepository: ProgramRepository {
+    func resolve(_ reference: ProgramReference) async throws -> ProgramSelection {
+        throw ContentApplicationError.unavailable
+    }
+
+    func playback(for episode: ProgramEpisode, seasonID: Int64) async throws -> VideoPlayback {
+        throw ContentApplicationError.unavailable
+    }
+}
+
 /// 搜索联想 port 的唯一测试替身：恒为空。
 struct EmptySearchSuggestionRepository: SearchSuggestionRepository {
     func searchSuggestions(for term: String) async throws -> [String] { [] }
@@ -289,7 +310,9 @@ func makeTestAdapters(
 ) -> WindowAdapters {
     WindowAdapters(
         feedRepository: FeedRepositoryStub(),
+        programCatalogRepository: EmptyProgramCatalogRepository(),
         videoRepository: video,
+        programRepository: EmptyProgramRepository(),
         relatedVideoRepository: EmptyRelatedVideoRepository(),
         chapterRepository: EmptyVideoChapterRepository(),
         onlineViewerRepository: EmptyVideoOnlineViewerRepository(),

@@ -45,6 +45,16 @@ struct DASHVideoLadder: Sendable, Equatable {
     /// 是否真的加入、加入哪一档由 BiliPlayback 在加载时决定。
     let hdrCandidates: [MediaRepresentation]
 
+    /// 普通稿件和番剧用同一规则组装视频阶梯；音轨由各入口提供。
+    func manifest(audioTracks: [PlaybackAudioTrack]) -> PlaybackManifest {
+        PlaybackManifest(
+            videoRepresentations: primary,
+            fallbackVideoRepresentations: fallback,
+            hdrVideoCandidates: hdrCandidates,
+            audioTracks: audioTracks
+        )
+    }
+
     /// 单条 representation 映射失败（URL 不合规、缺尺寸等）只丢这一条，与播放桥丢弃读取失败的档位
     /// 一致；两种编码都没有可用的档位时，候选里有映射失败的报 `invalidMediaData`，否则报
     /// `noSupportedVideo`。

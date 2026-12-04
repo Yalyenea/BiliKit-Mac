@@ -2,8 +2,7 @@ import BiliApplication
 import BiliUI
 import SwiftUI
 
-/// 播放页工具栏的弹幕按钮：文字加图标，图标随开关变化（与快捷键 D 的反馈一致）；
-/// 弹出面板顶部是开关，其余设置在弹幕关闭时不可调。
+/// 播放页工具栏的弹幕按钮；持有面板是否打开，弹幕开关与设置归模型。
 struct DanmakuControlsView: View {
     let model: DanmakuControlsViewModel
     @State private var showsSettings = false
@@ -18,6 +17,12 @@ struct DanmakuControlsView: View {
             )
             .labelStyle(.titleAndIcon)
         }
+        .accessibilityLabel(VideoDetailFeatureStrings.localized("弹幕设置"))
+        .accessibilityValue(
+            model.isEnabled
+                ? VideoDetailFeatureStrings.localized("已开启")
+                : VideoDetailFeatureStrings.localized("已关闭")
+        )
         .help(VideoDetailFeatureStrings.localized("弹幕设置"))
         .popover(isPresented: $showsSettings, arrowEdge: .bottom) {
             DanmakuSettingsPopover(model: model)
@@ -41,349 +46,215 @@ struct DanmakuPostButton: View {
     }
 }
 
-private struct DanmakuSettingsPopover: View {
-    private enum Mode {
-        case scrolling
-        case top
-        case bottom
-    }
-
+/// 播放器的弹幕设置面板；只呈现可用性和当前档位，偏好与保存归模型。
+struct DanmakuSettingsPopover: View {
     let model: DanmakuControlsViewModel
 
+    private static let width: CGFloat = 320
+    private static let inset: CGFloat = 14
+    private static let sectionSpacing: CGFloat = 10
+    private static let rowSpacing: CGFloat = 6
+    private static let controlSpacing: CGFloat = 10
+    private static let opacitySliderMinimumWidth: CGFloat = 88
+    private static let opacityStep = 0.05
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Toggle(
-                isOn: Binding(
-                    get: { model.isEnabled },
-                    set: { model.setEnabled($0) }
-                )
-            ) {
-                Text(VideoDetailFeatureStrings.localized("弹幕"))
+        VStack(alignment: .leading, spacing: Self.sectionSpacing) {
+            powerSettings
+            Divider()
+
+            VStack(alignment: .leading, spacing: Self.sectionSpacing) {
+                modeSettings
+                Divider()
+
+                VStack(alignment: .leading, spacing: Self.rowSpacing) {
+                    areaSettings
+                    densitySettings
+                }
+                Divider()
+
+                VStack(alignment: .leading, spacing: Self.rowSpacing) {
+                    opacitySettings
+                    speedSettings
+                }
+                Divider()
+
+                mergeSettings
+            }
+            .disabled(!model.isEnabled)
+        }
+        .padding(Self.inset)
+        .frame(width: Self.width)
+    }
+
+    private var powerSettings: some View {
+        VStack(alignment: .leading, spacing: Self.rowSpacing) {
+            Toggle(isOn: Binding(get: { model.isEnabled }, set: model.setEnabled)) {
+                Text(text("弹幕"))
                     .font(.headline)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .toggleStyle(.switch)
 
-            Divider()
-
-            VStack(alignment: .leading, spacing: 16) {
-                modeSettings
-
-                Divider()
-
-                mergeSettings
-
-                Divider()
-
-                densitySettings
-
-                Divider()
-
-                speedSettings
-
-                Divider()
-
-                opacitySettings
-            }
-            .disabled(!model.isEnabled)
-            .foregroundStyle(model.isEnabled ? .primary : .tertiary)
-        }
-        .padding(16)
-        .frame(width: 360)
-        .font(.body)
-    }
-
-    private var densitySettings: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text(VideoDetailFeatureStrings.localized("显示区域"))
-                        .font(.subheadline.weight(.semibold))
-
-                    Spacer()
-
-                    Text(model.displayArea.displayName)
-                        .font(.subheadline.weight(.semibold))
-                        .monospacedDigit()
-                }
-
-                Slider(
-                    value: Binding(
-                        get: {
-                            Double(
-                                DanmakuDisplayArea.allCases.firstIndex(
-                                    of: model.displayArea
-                                ) ?? 0
-                            )
-                        },
-                        set: { value in
-                            let index = Int(value.rounded())
-                            guard DanmakuDisplayArea.allCases.indices.contains(index) else {
-                                return
-                            }
-                            model.setDisplayArea(
-                                DanmakuDisplayArea.allCases[index]
-                            )
-                        }
-                    ),
-                    in: 0...Double(DanmakuDisplayArea.allCases.count - 1),
-                    step: 1
-                ) {
-                    Text(VideoDetailFeatureStrings.localized("显示区域"))
-                }
-                .labelsHidden()
-                .accessibilityValue(Text(model.displayArea.displayName))
-
-                SliderScaleLabels(
-                    labels: DanmakuDisplayArea.allCases.map(\.displayName),
-                    selectedIndex: DanmakuDisplayArea.allCases.firstIndex(
-                        of: model.displayArea
-                    )
-                )
-            }
-
-            VStack(alignment: .leading, spacing: 8) {
-                Text(VideoDetailFeatureStrings.localized("同屏密度"))
-                    .font(.subheadline.weight(.semibold))
-
-                Picker(
-                    VideoDetailFeatureStrings.localized("同屏密度"),
-                    selection: Binding(
-                        get: { model.density },
-                        set: { model.setDensity($0) }
-                    )
-                ) {
-                    ForEach(DanmakuDensity.allCases, id: \.rawValue) { density in
-                        Text(density.displayName).tag(density)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .disabled(!model.canAdjustDensity)
-                .accessibilityValue(Text(model.density.displayName))
-
-                if !model.canAdjustDensity {
-                    Text(VideoDetailFeatureStrings.localized("同屏密度仅在显示区域为 100% 时生效"))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
+            if !model.isEnabled {
+                explanation("开启弹幕后可调整设置")
             }
         }
     }
 
     private var modeSettings: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(VideoDetailFeatureStrings.localized("显示类型"))
-                .font(.subheadline.weight(.semibold))
+        VStack(alignment: .leading, spacing: Self.rowSpacing) {
+            Text(text("显示类型"))
+                .font(.callout.weight(.semibold))
+                .accessibilityAddTraits(.isHeader)
 
-            HStack(spacing: 18) {
-                modeToggle(
-                    VideoDetailFeatureStrings.localized("滚动"),
-                    isOn: model.showsScrolling,
-                    isLastVisibleMode: model.showsScrolling
-                        && !model.showsTop
-                        && !model.showsBottom,
-                    mode: .scrolling
-                )
-                modeToggle(
-                    VideoDetailFeatureStrings.localized("顶部"),
-                    isOn: model.showsTop,
-                    isLastVisibleMode: model.showsTop
-                        && !model.showsScrolling
-                        && !model.showsBottom,
-                    mode: .top
-                )
-                modeToggle(
-                    VideoDetailFeatureStrings.localized("底部"),
-                    isOn: model.showsBottom,
-                    isLastVisibleMode: model.showsBottom
-                        && !model.showsScrolling
-                        && !model.showsTop,
-                    mode: .bottom
-                )
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Self.controlSpacing) { modeToggles }
+                    .fixedSize(horizontal: true, vertical: false)
+                VStack(alignment: .leading, spacing: Self.rowSpacing) { modeToggles }
             }
 
-            Text(VideoDetailFeatureStrings.localized("至少保留一种显示类型"))
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            if model.isEnabled && !model.hasMultipleVisibleModes {
+                explanation("至少保留一种显示类型")
+            }
         }
     }
 
-    private var mergeSettings: some View {
-        VStack(alignment: .leading, spacing: 8) {
+    private var modeToggles: some View {
+        ForEach(DanmakuControlsViewModel.DisplayMode.allCases, id: \.self) { mode in
+            let label: String.LocalizationValue =
+                switch mode {
+                case .scrolling: "滚动"
+                case .top: "顶部"
+                case .bottom: "底部"
+                }
+            let canChange = model.canChangeVisibility(of: mode)
             Toggle(
-                VideoDetailFeatureStrings.localized("合并重复弹幕"),
+                text(label),
                 isOn: Binding(
-                    get: { model.mergesDuplicates },
-                    set: { model.setMergesDuplicates($0) }
+                    get: { model.isVisible(mode) },
+                    set: { model.setVisible($0, for: mode) }
                 )
             )
             .toggleStyle(.checkbox)
-
-            Text(VideoDetailFeatureStrings.localized("4 秒内内容相同的弹幕只显示一条，并在末尾标出条数"))
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            .disabled(!canChange)
+            .accessibilityHint(model.isEnabled && !canChange ? text("至少保留一种显示类型") : "")
         }
     }
 
-    private var speedSettings: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text(VideoDetailFeatureStrings.localized("滚动速度"))
-                    .font(.subheadline.weight(.semibold))
+    private var areaSettings: some View {
+        choicePicker(
+            "显示区域",
+            selection: Binding(get: { model.displayArea }, set: model.setDisplayArea),
+            options: DanmakuDisplayArea.allCases,
+            displayName: \.displayName
+        )
+    }
 
-                Spacer()
-
-                Text(model.speedLevel.displayName)
-                    .font(.subheadline.weight(.semibold))
-            }
-
-            Slider(
-                value: Binding(
-                    get: { Double(model.speedLevel.rawValue) },
-                    set: { rawValue in
-                        let levelValue = Int(rawValue.rounded())
-                        guard
-                            let level = DanmakuSpeedLevel(
-                                rawValue: levelValue
-                            )
-                        else {
-                            return
-                        }
-                        model.setSpeedLevel(level)
-                    }
-                ),
-                in: Double(
-                    DanmakuSpeedLevel.one.rawValue
-                )...Double(
-                    DanmakuSpeedLevel.five.rawValue
-                ),
-                step: 1
-            ) {
-                Text(VideoDetailFeatureStrings.localized("滚动速度"))
-            }
-            .labelsHidden()
-            .accessibilityValue(Text(model.speedLevel.displayName))
-            .disabled(!model.showsScrolling)
-
-            SliderScaleLabels(
-                labels: DanmakuSpeedLevel.allCases.map(\.displayName),
-                selectedIndex: DanmakuSpeedLevel.allCases.firstIndex(
-                    of: model.speedLevel
-                )
+    private var densitySettings: some View {
+        VStack(alignment: .leading, spacing: Self.rowSpacing) {
+            choicePicker(
+                "同屏密度",
+                selection: Binding(get: { model.density }, set: model.setDensity),
+                options: DanmakuDensity.allCases,
+                displayName: \.displayName
             )
+            .disabled(!model.canAdjustDensity)
+
+            if model.isEnabled && !model.canAdjustDensity {
+                explanation("同屏密度仅在显示区域为 100% 时生效")
+            }
         }
     }
 
     private var opacitySettings: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text(VideoDetailFeatureStrings.localized("透明度"))
-                    .font(.subheadline.weight(.semibold))
+        let title = text("透明度")
+        let currentValue = danmakuPercentText(model.opacity.value)
+        return LabeledContent {
+            HStack(spacing: Self.controlSpacing) {
+                Slider(
+                    value: Binding(get: { model.opacity.value }, set: model.setOpacity),
+                    in: DanmakuOpacity.allowedRange,
+                    step: Self.opacityStep
+                ) {
+                    Text(title)
+                }
+                .labelsHidden()
+                .frame(minWidth: Self.opacitySliderMinimumWidth)
+                .accessibilityValue(currentValue)
 
-                Spacer()
-
-                Text(danmakuPercentText(model.opacity.value))
-                    .font(.subheadline.weight(.semibold))
+                Text(currentValue)
                     .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .fixedSize()
+                    .accessibilityHidden(true)
             }
-
-            Slider(
-                value: Binding(
-                    get: { model.opacity.value },
-                    set: { model.setOpacity($0) }
-                ),
-                in: DanmakuOpacity.allowedRange,
-                step: 0.05
-            ) {
-                Text(VideoDetailFeatureStrings.localized("透明度"))
-            }
-            .labelsHidden()
-            .accessibilityValue(Text(danmakuPercentText(model.opacity.value)))
-
-            SliderScaleLabels(
-                labels: [
-                    danmakuPercentText(DanmakuOpacity.allowedRange.lowerBound),
-                    danmakuPercentText(DanmakuOpacity.allowedRange.upperBound)
-                ]
-            )
+        } label: {
+            Text(title)
+                .accessibilityHidden(true)
         }
     }
 
-    private func modeToggle(
-        _ title: String,
-        isOn: Bool,
-        isLastVisibleMode: Bool,
-        mode: Mode
+    private var speedSettings: some View {
+        VStack(alignment: .leading, spacing: Self.rowSpacing) {
+            choicePicker(
+                "滚动速度",
+                selection: Binding(get: { model.speedLevel }, set: model.setSpeedLevel),
+                options: DanmakuSpeedLevel.allCases,
+                displayName: \.displayName
+            )
+            .disabled(!model.isVisible(.scrolling))
+
+            if model.isEnabled && !model.isVisible(.scrolling) {
+                explanation("开启滚动弹幕后可调整速度")
+            }
+        }
+    }
+
+    private var mergeSettings: some View {
+        VStack(alignment: .leading, spacing: Self.rowSpacing) {
+            Toggle(
+                text("合并重复弹幕"),
+                isOn: Binding(get: { model.mergesDuplicates }, set: model.setMergesDuplicates)
+            )
+            .toggleStyle(.checkbox)
+
+            explanation("4 秒内内容相同的弹幕只显示一条，并在末尾标出条数")
+        }
+    }
+
+    private func choicePicker<Option: Hashable>(
+        _ label: String.LocalizationValue,
+        selection: Binding<Option>,
+        options: [Option],
+        displayName: KeyPath<Option, String>
     ) -> some View {
-        Toggle(
-            title,
-            isOn: Binding(
-                get: { isOn },
-                set: { newValue in
-                    switch mode {
-                    case .scrolling:
-                        model.setShowsScrolling(newValue)
-                    case .top:
-                        model.setShowsTop(newValue)
-                    case .bottom:
-                        model.setShowsBottom(newValue)
-                    }
-                }
-            )
-        )
-        .toggleStyle(.checkbox)
-        .disabled(isLastVisibleMode)
-    }
-}
-
-/// 滑块下方的刻度文字：等距排在轨道上，选中档加粗并用主色；读屏隐藏，档位由滑块自身报告。
-///
-/// `trackInset` 让首末文字对准滑块轨道两端，而不是视图边缘。
-private struct SliderScaleLabels: View {
-    private let trackInset: CGFloat = 8
-
-    let labels: [String]
-    var selectedIndex: Int?
-
-    init(labels: [String], selectedIndex: Int? = nil) {
-        self.labels = labels
-        self.selectedIndex = selectedIndex
-    }
-
-    var body: some View {
-        GeometryReader { geometry in
-            let trackWidth = max(geometry.size.width - trackInset * 2, 0)
-
-            ZStack(alignment: .topLeading) {
-                ForEach(labels.indices, id: \.self) { index in
-                    Text(labels[index])
-                        .font(.caption2)
-                        .fontWeight(
-                            index == selectedIndex ? .semibold : .regular
-                        )
-                        .foregroundStyle(
-                            index == selectedIndex
-                                ? Color.primary
-                                : Color.secondary
-                        )
-                        .fixedSize()
-                        .position(
-                            x: trackInset + trackWidth * progress(at: index),
-                            y: geometry.size.height / 2
-                        )
+        let title = text(label)
+        return HStack(spacing: Self.controlSpacing) {
+            Text(title)
+                .accessibilityHidden(true)
+            Spacer(minLength: 0)
+            Picker(title, selection: selection) {
+                ForEach(options, id: \.self) { option in
+                    Text(option[keyPath: displayName]).tag(option)
                 }
             }
+            .pickerStyle(.menu)
+            .labelsHidden()
+            .controlSize(.small)
+            .fixedSize()
         }
-        .frame(height: 13)
-        .accessibilityHidden(true)
     }
 
-    private func progress(at index: Int) -> CGFloat {
-        guard labels.count > 1 else {
-            return 0.5
-        }
-        return CGFloat(index) / CGFloat(labels.count - 1)
+    private func explanation(_ label: String.LocalizationValue) -> some View {
+        Text(text(label))
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func text(_ label: String.LocalizationValue) -> String {
+        VideoDetailFeatureStrings.localized(label)
     }
 }
 

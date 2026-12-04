@@ -103,7 +103,10 @@ final class DynamicCardView: NativeInteractiveCardView {
         forwardAction.setAccessibilityLabel(footer.forwardAccessibilityLabel)
         commentAction.configure(symbolName: "bubble.left", title: footer.commentTitle)
         commentAction.setAccessibilityLabel(footer.commentAccessibilityLabel)
-        commentAction.onPress = activation
+        // 详情已经和评论侧栏同屏；计数仍可读，Tab 应停在能实际执行的操作上。
+        commentAction.isEnabled = presentation.isActivatable
+        commentAction.setAccessibilityRole(presentation.isActivatable ? .button : .staticText)
+        commentAction.onPress = presentation.isActivatable ? activation : nil
         likeAction.configure(
             symbolName: footer.isLiked ? "hand.thumbsup.fill" : "hand.thumbsup",
             title: footer.likeTitle

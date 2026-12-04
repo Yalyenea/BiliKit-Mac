@@ -1,18 +1,20 @@
 import BiliApplication
 import BiliModels
 
-/// 搜索工作集已加载的条目，按条件的分类区分：综合与视频是视频列表（综合另带第一页的置顶用户），专栏与用户各一种列表。
+/// 搜索工作集已加载的条目，按条件的分类区分：综合与视频是视频列表（综合另带第一页的置顶用户）。
 ///
 /// 一份搜索工作集只装一种列表，由第一页请求的分类决定（`init(emptyFor:)`）；响应的条目种类与列表不符时 `merge` 返回
-/// false，调用方按无效响应处理。去重键分别是 BVID、`cv` 号与 MID，其余分页规则同 `PagedVideoList`。
+/// false，调用方按无效响应处理。去重键分别是 BVID、季度 ID、`cv` 号与 MID，其余分页规则同 `PagedVideoList`。
 enum SearchListing: Sendable, Equatable {
     case videos(PagedVideoList<SearchVideo, FeedRequest>, topUsers: [SearchUser])
+    case programs(PagedVideoList<ProgramCatalogItem, FeedRequest>)
     case articles(PagedVideoList<SearchArticle, FeedRequest>)
     case users(PagedVideoList<SearchUser, FeedRequest>)
 
     init(emptyFor criteria: SearchCriteria) {
         switch criteria {
         case .all, .video: self = .videos(PagedVideoList(stallPolicy: .stop), topUsers: [])
+        case .program: self = .programs(PagedVideoList(stallPolicy: .stop))
         case .article: self = .articles(PagedVideoList(stallPolicy: .stop))
         case .user: self = .users(PagedVideoList(stallPolicy: .stop))
         }
@@ -22,6 +24,7 @@ enum SearchListing: Sendable, Equatable {
     var isEmpty: Bool {
         switch self {
         case .videos(let list, let topUsers): list.items.isEmpty && topUsers.isEmpty
+        case .programs(let list): list.items.isEmpty
         case .articles(let list): list.items.isEmpty
         case .users(let list): list.items.isEmpty
         }
@@ -30,6 +33,7 @@ enum SearchListing: Sendable, Equatable {
     var pagination: FeedPaginationPresentation {
         switch self {
         case .videos(let list, _): FeedPaginationPresentation(list)
+        case .programs(let list): FeedPaginationPresentation(list)
         case .articles(let list): FeedPaginationPresentation(list)
         case .users(let list): FeedPaginationPresentation(list)
         }
@@ -38,6 +42,7 @@ enum SearchListing: Sendable, Equatable {
     var isRefreshing: Bool {
         switch self {
         case .videos(let list, _): list.isRefreshing
+        case .programs(let list): list.isRefreshing
         case .articles(let list): list.isRefreshing
         case .users(let list): list.isRefreshing
         }
@@ -47,6 +52,9 @@ enum SearchListing: Sendable, Equatable {
         switch self {
         case .videos(var list, let topUsers):
             defer { self = .videos(list, topUsers: topUsers) }
+            return list.beginLoadMore()
+        case .programs(var list):
+            defer { self = .programs(list) }
             return list.beginLoadMore()
         case .articles(var list):
             defer { self = .articles(list) }
@@ -62,6 +70,9 @@ enum SearchListing: Sendable, Equatable {
         case .videos(var list, let topUsers):
             list.failLoadMore(error)
             self = .videos(list, topUsers: topUsers)
+        case .programs(var list):
+            list.failLoadMore(error)
+            self = .programs(list)
         case .articles(var list):
             list.failLoadMore(error)
             self = .articles(list)
@@ -76,6 +87,9 @@ enum SearchListing: Sendable, Equatable {
         case .videos(var list, let topUsers):
             list.cancelPendingWork()
             self = .videos(list, topUsers: topUsers)
+        case .programs(var list):
+            list.cancelPendingWork()
+            self = .programs(list)
         case .articles(var list):
             list.cancelPendingWork()
             self = .articles(list)
@@ -90,6 +104,9 @@ enum SearchListing: Sendable, Equatable {
         case .videos(var list, let topUsers):
             list.beginRefresh()
             self = .videos(list, topUsers: topUsers)
+        case .programs(var list):
+            list.beginRefresh()
+            self = .programs(list)
         case .articles(var list):
             list.beginRefresh()
             self = .articles(list)
@@ -120,6 +137,13 @@ enum SearchListing: Sendable, Equatable {
                 key: \.bvid
             )
             self = .videos(list, topUsers: requested == nil ? pageUsers : topUsers)
+        case (.programs(var list), .programs(let programs)):
+            list.merge(
+                VideoListPage(items: programs, nextCursor: next),
+                requested: requested,
+                key: \.id
+            )
+            self = .programs(list)
         case (.articles(var list), .articles(let articles)):
             list.merge(
                 VideoListPage(items: articles, nextCursor: next),

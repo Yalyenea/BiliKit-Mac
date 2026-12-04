@@ -24,6 +24,10 @@ struct SearchArticleGridView: View {
             },
             accessibilityLabel: BrowseFeatureStrings.localized("搜索结果专栏", locale: locale),
             tailState: tailState,
+            decorations: NativeVideoGridDecorations(
+                topAccessory: nil,
+                scrollToTopLabel: BrowseFeatureStrings.localized("返回顶部", locale: locale)
+            ),
             host: host,
             onNearEnd: loadMore,
             onSelect: select,
@@ -54,6 +58,10 @@ struct SearchUserGridView: View {
             items: cards.cards(for: users) { SearchUserCard.presentation($0, locale: locale) },
             accessibilityLabel: BrowseFeatureStrings.localized("搜索结果用户", locale: locale),
             tailState: tailState,
+            decorations: NativeVideoGridDecorations(
+                topAccessory: nil,
+                scrollToTopLabel: BrowseFeatureStrings.localized("返回顶部", locale: locale)
+            ),
             host: host,
             onNearEnd: loadMore,
             onSelect: select,

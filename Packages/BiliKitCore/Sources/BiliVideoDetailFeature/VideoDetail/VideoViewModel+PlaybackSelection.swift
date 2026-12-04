@@ -7,14 +7,15 @@ extension VideoViewModel {
     /// 只在已呈现且正在请求的就是这个视频、并且没有整体失败时就地处理。另一个视频加载中残留的旧详情不算；
     /// 整体失败（详情或播放器准备失败）重新加载，重试才不会被同一身份的去重吞掉。
     public func select(_ intent: PlaybackSelectionIntent) {
+        guard let bvid = intent.bvid else { return }
         var isFailed = false
         if case .failed = state { isFailed = true }
-        guard presentedBVID == intent.bvid,
-            requestedSelectionBVID == intent.bvid,
+        guard presentedBVID == bvid,
+            requestedSelectionBVID == bvid,
             !isFailed
         else {
             loadVideo(
-                intent.bvid,
+                bvid,
                 preferredCID: intent.preferredCID,
                 preferredPageNumber: intent.preferredPageNumber,
                 startSeconds: intent.preferredStartSeconds,
@@ -42,10 +43,10 @@ extension VideoViewModel {
         for intent: PlaybackSelectionIntent,
         currentPlaybackBVID: String?
     ) -> Int? {
-        guard let startSeconds = intent.preferredStartSeconds,
+        guard let bvid = intent.bvid, let startSeconds = intent.preferredStartSeconds,
             intent.preferredCID == nil,
-            intent.bvid == currentPlaybackBVID,
-            intent.bvid == presentedBVID,
+            bvid == currentPlaybackBVID,
+            bvid == presentedBVID,
             canSeekPresentedPage(number: intent.preferredPageNumber, toSeconds: startSeconds)
         else { return nil }
         return startSeconds
@@ -56,6 +57,7 @@ extension VideoViewModel {
     ///
     /// 模型记得链接起播时间是否已经用过，开播后才失败的重试不会跳回链接时间。
     public func retryIfFailed() -> Bool {
+        if retryProgramIfFailed() { return true }
         switch state {
         case .failed, .failedPage:
             retry()

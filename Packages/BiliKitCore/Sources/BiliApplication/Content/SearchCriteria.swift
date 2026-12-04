@@ -1,11 +1,20 @@
 import Foundation
 
-/// 搜索页工具栏的分类；番剧、影视、直播等不做。
+/// 搜索页工具栏的分类；具体条件由搜索会话按分类记录。
 public enum SearchCategory: Sendable, Hashable, CaseIterable, Identifiable {
     case all
     case video
+    case program
     case article
     case user
+
+    public var id: Self { self }
+}
+
+/// 「番剧影视」搜索的范围，各自沿 B 站返回的独立页码翻页。
+public enum ProgramSearchScope: Sendable, Hashable, CaseIterable, Identifiable {
+    case animation
+    case filmAndTelevision
 
     public var id: Self { self }
 }
@@ -37,15 +46,17 @@ public enum UserSearchOrder: Sendable, Hashable, CaseIterable, Identifiable {
 public enum SearchCriteria: Sendable, Hashable {
     case all(query: String)
     case video(VideoSearchCriteria)
+    case program(query: String, scope: ProgramSearchScope)
     case article(query: String, order: ArticleSearchOrder)
     case user(query: String, order: UserSearchOrder)
 
-    /// 搜索每页条数，四个分类相同；API 客户端按它请求，Browse 按它校验响应。
+    /// 搜索每页条数，API 客户端按它请求，Browse 按它校验响应。
     public static var pageSize: Int { VideoSearchCriteria.pageSize }
 
     public var query: String {
         switch self {
-        case .all(let query), .article(let query, _), .user(let query, _): query
+        case .all(let query), .program(let query, _), .article(let query, _), .user(let query, _):
+            query
         case .video(let criteria): criteria.query
         }
     }
@@ -53,7 +64,7 @@ public enum SearchCriteria: Sendable, Hashable {
     /// 查询词非空、已规范化且不超过长度上限；视频另按 `VideoSearchCriteria.isValid`。
     public var isValid: Bool {
         switch self {
-        case .all(let query), .article(let query, _), .user(let query, _):
+        case .all(let query), .program(let query, _), .article(let query, _), .user(let query, _):
             !query.isEmpty && query == SearchText.normalized(query)
                 && SearchText.isWithinLimit(query)
         case .video(let criteria):

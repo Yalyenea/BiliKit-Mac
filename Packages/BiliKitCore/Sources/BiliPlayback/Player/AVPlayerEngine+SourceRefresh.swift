@@ -96,6 +96,7 @@ extension AVPlayerEngine {
         _ item: AVPlayerItem,
         expiresAt: Date?,
         isProgressive: Bool,
+        progressiveStartSeconds: Double?,
         continuing continuation: PlaybackSourceContinuation?,
         generation: UUID
     ) async throws {
@@ -105,13 +106,26 @@ extension AVPlayerEngine {
             : await NativeMediaSelectionGroups.load(from: item.asset)
         try requireCurrentLoad(generation)
         mediaSelectionGroups = groups
+        if groups.legible != nil {
+            subtitleSelectionObservation = NativeSubtitleSelectionObservation(
+                item: item,
+                engine: self
+            )
+        }
         if let continuation {
+            lastSubtitleSelection = continuation.mediaSelection.subtitlePreference?
+                .remapped(in: groups.legible)
             groups.restore(continuation.mediaSelection, on: item)
-            lastSubtitleSelection = continuation.mediaSelection.subtitlePreference
-            // progressive 没有 playlist 的起播位置，只能就绪后 seek 回去。
-            if isProgressive, continuation.positionSeconds > 0 {
-                _ = await seek(to: continuation.positionSeconds, tolerance: .zero)
-                try requireCurrentLoad(generation)
+        }
+        isMediaSelectionReady = true
+        // 单文件没有 playlist。先定位再标记就绪，以免在 0 秒处起播或上报进度。
+        if isProgressive, let seconds = continuation?.positionSeconds ?? progressiveStartSeconds,
+            seconds > 0
+        {
+            let positioned = await seek(to: seconds, tolerance: .zero)
+            try requireCurrentLoad(generation)
+            if continuation == nil, !positioned {
+                throw AVPlayerEngineError.itemFailed(errorType: "ProgressiveResumeSeek")
             }
         }
         sourceExpiry = PlaybackSourceExpiry(

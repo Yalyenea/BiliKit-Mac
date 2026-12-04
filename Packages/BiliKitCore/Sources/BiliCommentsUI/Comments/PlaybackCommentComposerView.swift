@@ -137,7 +137,9 @@ package struct PlaybackCommentComposerView: View {
     }
 
     private var card: some View {
-        VStack(alignment: .leading, spacing: CommentComposerLayout.rowSpacing) {
+        let draftIssue = model.draftIssue
+        let count = "\(model.messageLength)/\(CommentPostText.maximumLength)"
+        return VStack(alignment: .leading, spacing: CommentComposerLayout.rowSpacing) {
             HStack(spacing: CommentComposerLayout.headerItemSpacing) {
                 if let reply = model.activeReplyContext {
                     Text(CommentsUIStrings.localized("回复 @\(reply.authorName)"))
@@ -175,21 +177,19 @@ package struct PlaybackCommentComposerView: View {
                 .lineLimit(CommentComposerLayout.minimumLines...CommentComposerLayout.maximumLines)
                 .focused($isFocused)
                 .onSubmit { model.send() }
+            if let message = draftExplanation(for: draftIssue) ?? failureText {
+                // 提示占满输入卡片宽度，发布按钮与字数共用下一行，避免窄侧栏截去错误原因。
+                Label(message, systemImage: "exclamationmark.circle")
+                    .font(.footnote)
+                    .lineLimit(StatusCapsuleGeometry.messageLineLimit)
+            }
             HStack(spacing: CommentComposerLayout.rowSpacing) {
-                if let failure = failureText {
-                    // 失败与其他说明一样用感叹号图标与正文颜色、最多两行（与窗口里的状态胶囊同一上限，读屏另有通告读出
-                    // 全文），红色只留给字数超限。
-                    Label(failure, systemImage: "exclamationmark.circle")
-                        .font(.footnote)
-                        .lineLimit(StatusCapsuleGeometry.messageLineLimit)
-                } else {
-                    Text(verbatim: "\(model.messageLength)/\(CommentPostText.maximumLength)")
-                        .font(.footnote)
-                        .monospacedDigit()
-                        .foregroundStyle(
-                            model.messageLength > CommentPostText.maximumLength ? .red : .secondary
-                        )
-                }
+                Text(verbatim: count)
+                    .font(.footnote)
+                    .monospacedDigit()
+                    .foregroundStyle(draftIssue == .characterLimit ? .red : .secondary)
+                    .accessibilityLabel(CommentsUIStrings.localized("评论字数"))
+                    .accessibilityValue(count)
                 Spacer(minLength: CommentComposerLayout.rowSpacing)
                 if model.isSending {
                     ProgressView().controlSize(.small)
@@ -198,10 +198,7 @@ package struct PlaybackCommentComposerView: View {
                     model.send()
                 }
                 .modifier(CommentComposerPublishButtonStyle())
-                .disabled(
-                    model.isSending || !model.isWritable
-                        || model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                )
+                .disabled(model.isSending || !model.isWritable || draftIssue != nil)
             }
         }
         .padding(CommentComposerLayout.padding)
@@ -214,6 +211,18 @@ package struct PlaybackCommentComposerView: View {
             $0.size.height
         } action: {
             cardHeight = $0
+        }
+    }
+
+    private func draftExplanation(for issue: CommentPostText.ValidationIssue?) -> String? {
+        switch issue {
+        case .characterLimit:
+            CommentsUIStrings.localized("评论最多 \(CommentPostText.maximumLength) 字。")
+        case .byteLimit:
+            CommentsUIStrings.localized("评论太长，请减少文字或表情。")
+        case .unsupportedCharacters:
+            CommentsUIStrings.localized("请移除评论中无法发布的字符。")
+        case .empty, nil: nil
         }
     }
 
@@ -244,9 +253,12 @@ package struct PlaybackCommentComposerView: View {
         case .signInRequired: CommentsUIStrings.localized("登录后才能发表评论。")
         case .anotherPostInFlight: CommentsUIStrings.localized("另一条评论还在发送，发出后再试。")
         case .invalidText:
-            CommentsUIStrings.localized(
-                "评论不能为空，最多 \(CommentPostText.maximumLength) 字。"
-            )
+            if model.draftIssue == .empty {
+                CommentsUIStrings.localized("请输入评论内容。")
+            } else {
+                draftExplanation(for: model.draftIssue)
+                    ?? CommentsUIStrings.localized("暂时无法发布这条评论。")
+            }
         case .write(let report): AccountWriteStatusText.message(for: report)
         }
     }

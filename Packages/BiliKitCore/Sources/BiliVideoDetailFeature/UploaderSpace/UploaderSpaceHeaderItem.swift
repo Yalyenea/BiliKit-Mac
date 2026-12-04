@@ -76,15 +76,7 @@ private final class UploaderSpaceHeaderView: NSView {
     )
     private let nameLabel = NSTextField(labelWithString: "")
     private let countLabel = NSTextField(labelWithString: "")
-    private let orderControl = NSSegmentedControl(
-        labels: [
-            VideoDetailFeatureStrings.localized("最新发布"),
-            VideoDetailFeatureStrings.localized("最多播放")
-        ],
-        trackingMode: .selectOne,
-        target: nil,
-        action: nil
-    )
+    private let orderControl = NSPopUpButton(frame: .zero, pullsDown: false)
     private var avatarURL: URL?
     private var avatarTask: Task<Void, Never>?
 
@@ -99,6 +91,17 @@ private final class UploaderSpaceHeaderView: NSView {
         countLabel.textColor = .secondaryLabelColor
         countLabel.lineBreakMode = .byTruncatingTail
 
+        orderControl.addItems(
+            withTitles: UploaderSpaceHeaderItem.orders.map { order in
+                switch order {
+                case .newest: VideoDetailFeatureStrings.localized("最新发布")
+                case .mostPlayed: VideoDetailFeatureStrings.localized("最多播放")
+                }
+            }
+        )
+        orderControl.controlSize = .small
+        orderControl.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        orderControl.cell?.lineBreakMode = .byTruncatingTail
         orderControl.target = self
         orderControl.action = #selector(selectOrder)
         orderControl.setAccessibilityLabel(VideoDetailFeatureStrings.localized("排序"))
@@ -116,6 +119,7 @@ private final class UploaderSpaceHeaderView: NSView {
     func configure(content: UploaderSpaceHeaderContent, imagePipeline: any VideoDetailImageLoading)
     {
         nameLabel.stringValue = content.name
+        nameLabel.toolTip = content.name
         nameLabel.setAccessibilityLabel(VideoDetailFeatureStrings.localized("UP 主，\(content.name)"))
         if let totalCount = content.totalCount {
             countLabel.stringValue =
@@ -123,12 +127,15 @@ private final class UploaderSpaceHeaderView: NSView {
                 ? VideoDetailFeatureStrings.localized("\(totalCount) 条结果")
                 : VideoDetailFeatureStrings.localized("\(totalCount) 个投稿")
             countLabel.isHidden = false
+            countLabel.toolTip = countLabel.stringValue
         } else {
             countLabel.isHidden = true
+            countLabel.toolTip = nil
         }
         orderControl.isHidden = content.isSearching
-        orderControl.selectedSegment =
-            UploaderSpaceHeaderItem.orders.firstIndex(of: content.order) ?? 0
+        orderControl.selectItem(
+            at: UploaderSpaceHeaderItem.orders.firstIndex(of: content.order) ?? 0
+        )
         if avatarURL != content.avatarURL {
             loadAvatar(content.avatarURL, imagePipeline: imagePipeline)
         }
@@ -155,17 +162,25 @@ private final class UploaderSpaceHeaderView: NSView {
             height: avatarSize
         )
 
+        let textX = avatar.frame.maxX + spacing
         let controlSize = orderControl.isHidden ? .zero : orderControl.fittingSize
+        let orderWidth = min(
+            controlSize.width,
+            max(
+                0,
+                bounds.width - padding - textX - spacing
+                    - UploaderSpaceGeometry.headerMinimumNameWidth
+            )
+        )
         orderControl.frame = NSRect(
-            x: bounds.width - padding - controlSize.width,
+            x: bounds.width - padding - orderWidth,
             y: midY - controlSize.height / 2,
-            width: controlSize.width,
+            width: orderWidth,
             height: controlSize.height
         )
 
-        let textX = avatar.frame.maxX + spacing
         let textTrailing =
-            orderControl.isHidden ? bounds.width - padding : orderControl.frame.minX - spacing
+            orderWidth > 0 ? orderControl.frame.minX - spacing : bounds.width - padding
         let textWidth = max(0, textTrailing - textX)
         let nameHeight = nameLabel.fittingSize.height
         let countHeight = countLabel.isHidden ? 0 : countLabel.fittingSize.height
@@ -180,7 +195,7 @@ private final class UploaderSpaceHeaderView: NSView {
     }
 
     @objc private func selectOrder() {
-        let index = orderControl.selectedSegment
+        let index = orderControl.indexOfSelectedItem
         guard UploaderSpaceHeaderItem.orders.indices.contains(index) else { return }
         onSelectOrder?(UploaderSpaceHeaderItem.orders[index])
     }

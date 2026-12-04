@@ -8,7 +8,7 @@ import Foundation
 /// 每个来源在 `AppSources.init` 的穷尽 switch 里必须给出所属的组。组只决定侧栏怎样分段、是否带标题、是否可折叠与
 /// 未登录时是否显示，不改变来源的停用、账户变化与清理语义。
 enum AppSourceGroup: CaseIterable {
-    /// 顶部不带标题的一组：搜索、首页、热门、动态；动态要求账户，未登录时仍显示、点开是登录门槛。
+    /// 顶部不带标题的一组：搜索、首页、热门、番剧影视、动态；动态要求账户，未登录时仍显示、点开是登录门槛。
     case browse
     /// 「资料库」：只属于当前账户的个人列表（稍后再看、观看历史）。
     case library
@@ -78,8 +78,8 @@ struct AppSourceDescriptor: Identifiable {
     /// 的参与者（视频、弹幕、评论、UP 主空间、三个来源共用的 Browse，以及侧栏常驻的收藏夹列表与关注分组）由
     /// `WindowComposition` 另行登记；侧栏的这两组是例外：它们是侧栏行的元数据，窗口已登录就读取（见 SECURITY-MODEL §3）。
     let revalidationParticipant: (any AccountRevalidationParticipant)?
-    /// 取消本来源自己的请求并丢弃自己的内容（搜索的草稿与热搜、动态、稍后再看的列表与条件、观看历史、关注的分组、选中的行、
-    /// 条件与列表、收藏夹的列表、选择、条件与夹内内容）。
+    /// 取消本来源自己的请求并丢弃自己的内容（搜索的草稿与热搜、番剧影视目录、动态、稍后再看的列表与条件、观看历史、
+    /// 关注的分组、选中的行、条件与列表、收藏夹的列表、选择、条件与夹内内容）。
     ///
     /// 由 `AppSources` 调用：关窗时对所有来源，其他窗口换号时只对 `requiresAccount` 的来源。推荐、热门与搜索
     /// 共用的 Browse 工作集不属于某一个来源，不在这里，由 `AppSources.resetForWindowClosure` 整体丢弃一次。
@@ -121,6 +121,7 @@ struct AppSources {
 
     init(
         browseModel: BrowseViewModel,
+        programCatalog: ProgramCatalogModel,
         dynamicSession: DynamicFeedSession,
         watchLaterModel: WatchLaterViewModel,
         watchLaterSession: WatchLaterSession,
@@ -188,6 +189,21 @@ struct AppSources {
                     revalidationParticipant: nil,
                     // 推荐与热门只有共用的 Browse 工作集，没有自己的内容。
                     reset: {}
+                )
+            case .program:
+                AppSourceDescriptor(
+                    id: tab,
+                    title: "番剧影视",
+                    systemImage: "film",
+                    group: .browse,
+                    itemSelection: nil,
+                    requiresAccount: false,
+                    // 分类位置与主动刷新由目录持有，离开页面时由目录撤销在途读取。
+                    refreshGeneration: { 0 },
+                    deactivate: {},
+                    synchronizeAccountSession: { _ in },
+                    revalidationParticipant: nil,
+                    reset: programCatalog.reset
                 )
             case .dynamic:
                 AppSourceDescriptor(

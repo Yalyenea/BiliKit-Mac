@@ -1,3 +1,4 @@
+import BiliApplication
 import BiliModels
 import BiliNetworking
 import Foundation
@@ -27,6 +28,7 @@ public struct BiliPlaybackHeartbeatRequestAuthorizer: HTTPRequestAuthorizing,
         "mobi_app", "device", "platform", "session"
     ]
     private static let optionalBodyNames: Set<String> = ["video_duration"]
+    private static let pgcBodyNames: Set<String> = ["sid", "epid"]
 
     private typealias Support = WriteRequestAuthorizationSupport
 
@@ -50,7 +52,7 @@ public struct BiliPlaybackHeartbeatRequestAuthorizer: HTTPRequestAuthorizing,
             let bodyFields = Self.allowedBodyFields(bodyString),
             let queryFields = Self.allowedQueryFields(request.url),
             Self.matchesSignedFacts(body: bodyFields, query: queryFields),
-            Self.hasMatchingReferer(request.headers, body: bodyFields)
+            Self.hasMatchingPlaybackSource(request.headers, body: bodyFields)
         else {
             throw BiliRequestAuthorizationError.requestNotAllowed
         }
@@ -140,12 +142,10 @@ public struct BiliPlaybackHeartbeatRequestAuthorizer: HTTPRequestAuthorizing,
         guard let fields = Support.decodedUniqueFields(body) else { return nil }
         let names = Set(fields.keys)
         guard names.isSuperset(of: requiredBodyNames),
-            names.isSubset(of: requiredBodyNames.union(optionalBodyNames)),
+            names.isSubset(of: requiredBodyNames.union(optionalBodyNames).union(pgcBodyNames)),
             Support.positiveInteger(fields["start_ts"]),
             Support.positiveInteger(fields["aid"]),
             Support.positiveInteger(fields["cid"]),
-            fields["type"] == "3",
-            fields["sub_type"] == "0",
             fields["dt"] == "2",
             let playType = Support.integer(fields["play_type"]),
             (0...4).contains(playType),
@@ -191,9 +191,8 @@ public struct BiliPlaybackHeartbeatRequestAuthorizer: HTTPRequestAuthorizing,
             && body["video_duration"] == query["w_video_duration"]
     }
 
-    /// Referer 必须与表单 `refer_url` 相同，且是不带 query 的
-    /// `https://www.bilibili.com/video/BV…/`。
-    private static func hasMatchingReferer(
+    /// 只接受与表单相同的官方播放页 Referer；正片页还必须匹配表单的剧集 ID，见 SECURITY-MODEL §3。
+    private static func hasMatchingPlaybackSource(
         _ headers: [String: String],
         body: [String: String]
     ) -> Bool {
@@ -201,7 +200,27 @@ public struct BiliPlaybackHeartbeatRequestAuthorizer: HTTPRequestAuthorizing,
             let header = headers.first(where: {
                 $0.key.caseInsensitiveCompare("Referer") == .orderedSame
             })?.value,
-            header == body["refer_url"],
+            header == body["refer_url"]
+        else { return false }
+        if body["type"] == "4" {
+            guard let seasonID = Support.integer(body["sid"]),
+                let episodeID = Support.integer(body["epid"]),
+                let rawSeasonType = Support.integer(body["sub_type"]),
+                let seasonType = Int(exactly: rawSeasonType),
+                let pgc = WatchProgressPGCIdentity(
+                    seasonID: seasonID,
+                    episodeID: episodeID,
+                    seasonType: seasonType
+                ),
+                body["sid"] == String(pgc.seasonID),
+                body["epid"] == String(pgc.episodeID),
+                body["sub_type"] == String(pgc.seasonType)
+            else { return false }
+            return ProgramReference.episode(pgc.episodeID).webPageURL?.absoluteString == header
+        }
+        guard body["type"] == "3",
+            body["sub_type"] == "0",
+            pgcBodyNames.isDisjoint(with: body.keys),
             let components = URLComponents(string: header)
         else { return false }
         let pathParts = components.path.split(separator: "/")

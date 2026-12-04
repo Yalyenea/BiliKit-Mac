@@ -86,6 +86,26 @@ struct PlayURLPayload: Decodable, Sendable {
         format.map(Self.isProgressiveMP4(format:)) ?? false
     }
 
+    /// 逐段参数和 CDN 地址由单段映射统一校验；普通稿件与番剧都只支持服务端给出的 MP4 整段。
+    func progressiveSource() throws -> ProgressivePlaybackSource {
+        guard let durl else {
+            throw BiliAPIError.noPlayableMedia
+        }
+        let segment: DURLPayload
+        switch durl {
+        case .empty:
+            throw BiliAPIError.unsupportedProgressiveMedia(.empty)
+        case .multiple:
+            throw BiliAPIError.unsupportedProgressiveMedia(.multipleSegments)
+        case .single(let payload):
+            segment = payload
+        }
+        guard hasProgressiveMP4Format else {
+            throw BiliAPIError.unsupportedProgressiveMedia(.unsupportedContainer)
+        }
+        return try segment.model()
+    }
+
     /// 上次播放的分 P 与位置（毫秒）；调用方只在请求实际带凭据发出时采用。
     var resumeMetadata: PlaybackResumeMetadata? {
         guard let lastPlayCID, let lastPlayTime else { return nil }

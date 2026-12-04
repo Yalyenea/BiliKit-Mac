@@ -26,6 +26,8 @@ package enum NativePlaybackCommentsItemMeasurement {
     static let dialogLoadMoreHeight: CGFloat = 24
     /// 加载中或失败说明一行的高度。
     static let replyStatusHeight: CGFloat = 32
+    /// 空页说明与仍可操作的页码条之间的间距。
+    static let emptyPageControlsGap: CGFloat = 4
     /// 状态行放标题与两行说明（暂无评论、已关闭、缺少评论标识）的高度。
     ///
     /// 加载中的转圈居中在同样高的行里，加载结束切到这些说明时行高不变、内容不位移。
@@ -147,18 +149,7 @@ package enum NativePlaybackCommentsItemMeasurement {
                 )
                 if index < replies.count - 1 { height += replyRowSpacing }
             }
-            switch NativePlaybackCommentRepliesFooter(replyState) {
-            case .loading, .failed, .emptyDialog:
-                height += replyStatusHeight
-            case .pager:
-                if !replies.isEmpty { height += replyFooterGap }
-                height += replyPagerHeight
-            case .loadMoreDialog:
-                if !replies.isEmpty { height += replyFooterGap }
-                height += dialogLoadMoreHeight
-            case .none:
-                break
-            }
+            height += replyFooterLayout(for: replyState, replyCount: details.replyCount).height
         } else {
             let replies = Array(thread.replyPreview.prefix(2))
             for (index, reply) in replies.enumerated() {
@@ -175,6 +166,53 @@ package enum NativePlaybackCommentsItemMeasurement {
             height += 24
         }
         return ceil(height + replyPanelPadding)
+    }
+
+    /// 视图与行高共用的页脚几何；垂直范围从现有回复的末尾开始计量。
+    struct ReplyFooterLayout {
+        let kind: NativePlaybackCommentRepliesFooter
+        var status: Range<CGFloat>? = nil
+        var pager: Range<CGFloat>? = nil
+        var loadMore: Range<CGFloat>? = nil
+
+        var height: CGFloat {
+            max(status?.upperBound ?? 0, pager?.upperBound ?? 0, loadMore?.upperBound ?? 0)
+        }
+    }
+
+    static func replyFooterLayout(
+        for state: PlaybackCommentReplyState,
+        replyCount: Int
+    ) -> ReplyFooterLayout {
+        let start = state.shownReplies.isEmpty ? 0 : replyFooterGap
+        let kind = NativePlaybackCommentRepliesFooter(state)
+        let hasOtherPages =
+            NativePlaybackCommentReplyPager.pageCount(for: state, replyCount: replyCount) > 1
+        var layout = ReplyFooterLayout(kind: kind)
+        switch kind {
+        case .loading:
+            // 已有回复时，加载说明沿用被替换的控件行高，翻页提示出现时列表不会跳动。
+            let height =
+                state.shownReplies.isEmpty
+                ? replyStatusHeight
+                : (state.dialog == nil ? replyPagerHeight : dialogLoadMoreHeight)
+            layout.status = start..<(start + height)
+        case .failed:
+            layout.status = start..<(start + replyStatusHeight)
+        case .emptyPage, .emptyDialog:
+            layout.status = 0..<replyStatusHeight
+            if kind == .emptyPage, hasOtherPages {
+                let pagerStart = replyStatusHeight + emptyPageControlsGap
+                layout.pager = pagerStart..<(pagerStart + replyPagerHeight)
+            }
+        case .pager:
+            if hasOtherPages { layout.pager = start..<(start + replyPagerHeight) }
+        case .loadMoreDialog:
+            layout.loadMore = start..<(start + dialogLoadMoreHeight)
+        case .none:
+            break
+        }
+        return layout
     }
 
     static func hasVisibleProvenance(_ values: [CommentProvenance]) -> Bool {
@@ -409,7 +447,7 @@ enum NativePlaybackCommentImageStyle {
     static let animationBadgeCornerRadius: CGFloat = 3
 }
 
-/// 楼中楼面板展开后底部一行显示什么；面板配置、布局与行高测量共用这一份判断。
+/// 楼中楼面板展开后的页脚内容；面板显示与行高测量共用这一份判断。
 enum NativePlaybackCommentRepliesFooter: Equatable {
     /// 这一页或对话的这一页正在加载，且提示已经露出（见 `PlaybackCommentReplyState.isLoadingStatusVisible`）；
     /// 露出之前保留原来的页码条或「加载更多」。
@@ -420,6 +458,8 @@ enum NativePlaybackCommentRepliesFooter: Equatable {
     case pager
     /// 正在看的对话还有下一页。
     case loadMoreDialog
+    /// 当前回复页为空；仍可使用其他页的翻页控件。
+    case emptyPage
     /// 对话已到底却没有一条可显示的回复：给一句说明，面板不留空白。
     case emptyDialog
     /// 对话已到底，底部不留行。
@@ -442,6 +482,8 @@ enum NativePlaybackCommentRepliesFooter: Equatable {
             self = .loading
         } else if let error = state.error {
             self = .failed(error)
+        } else if !state.isLoading, state.replies.isEmpty {
+            self = .emptyPage
         } else {
             self = .pager
         }

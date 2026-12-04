@@ -94,6 +94,7 @@ struct DanmakuControlsViewModelTests {
         model.setShowsScrolling(false)
         model.setShowsTop(false)
         model.setShowsTop(false)
+        model.setShowsBottom(false)
         presentation.reportAuthenticationInvalidation()
         model.reset()
 
@@ -104,6 +105,7 @@ struct DanmakuControlsViewModelTests {
                 ModeValues(scrolling: false, top: false, bottom: true)
             ]
         )
+        #expect(model.showsBottom)
         #expect(model.authenticationRevalidationGeneration == 1)
         #expect(presentation.stopCount == 1)
     }

@@ -13,6 +13,128 @@ extension AVPlayerEngineSuites {
     /// 可用目录按来源写出 rendition 的语言、特征与各界面语言的显示名。
     @Suite(.serialized, .timeLimit(.minutes(2)))
     struct AVPlayerEngineSubtitleTests {
+        @Test(arguments: [false, true])
+        @MainActor
+        func remembersNativeMenuSubtitleWhenReenabled(refreshesSource: Bool) async throws {
+            let fixture = try makeFourSecondMedia(host: "subtitle-selection.fixture.bilivideo.com")
+            let repository = FixtureSubtitleRepository(
+                catalog: .tracks([
+                    SubtitleTrack(
+                        id: "zh",
+                        languageCode: "zh-CN",
+                        displayName: "Fixture Chinese",
+                        kind: .standard
+                    ),
+                    SubtitleTrack(
+                        id: "en",
+                        languageCode: "en",
+                        displayName: "Fixture English",
+                        kind: .standard
+                    )
+                ])
+            )
+            let engine = makeFixtureEngine(
+                bridge: makeFixtureBridge(FixtureRangeTransport(media: fixture.media)),
+                subtitleRepository: repository
+            )
+            engine.player.isMuted = true
+            defer { engine.stop() }
+            let identity = PlaybackItemIdentity(bvid: "BV1SubtitleSelection", cid: 306)
+            let intent = PlaybackLoadIntent()
+            let playback = VideoPlayback(
+                media: .dash(
+                    PlaybackManifest(
+                        videoRepresentations: [fixture.video],
+                        audioTracks: [.original(representations: [fixture.audio])]
+                    )
+                ),
+                mediaHeaders: [:]
+            )
+            try await engine.load(
+                playback,
+                identity: identity,
+                intent: intent,
+                startPositionSeconds: nil
+            )
+            let item = try #require(engine.player.currentItem)
+            let group = try #require(try await item.asset.loadMediaSelectionGroup(for: .legible))
+            try await waitForAppliedMediaSelection {
+                let enabled =
+                    switch await engine.toggleNativeSubtitles() {
+                    case .enabled: true
+                    default: false
+                    }
+                try #require(enabled)
+            } where: {
+                $0 === item && $0.currentMediaSelection.selectedMediaOption(in: group) != nil
+            }
+            let initialChoice = try #require(
+                item.currentMediaSelection.selectedMediaOption(in: group)
+            )
+            let menuChoice = try #require(
+                group.options.first { option in
+                    let language = option.extendedLanguageTag?.lowercased()
+                    return option != initialChoice && (language == "zh-cn" || language == "en")
+                }
+            )
+            // 系统菜单写 AVPlayerItem；分别等两次通知，保证验证关闭前实际选中的轨。
+            try await waitForAppliedMediaSelection {
+                item.select(menuChoice, in: group)
+            } where: {
+                $0 === item && $0.currentMediaSelection.selectedMediaOption(in: group) == menuChoice
+            }
+            try await waitForAppliedMediaSelection {
+                item.select(nil, in: group)
+            } where: {
+                $0 === item && $0.currentMediaSelection.selectedMediaOption(in: group) == nil
+            }
+
+            if refreshesSource {
+                try await engine.refreshSource(playback, identity: identity, intent: intent)
+            }
+            let currentItem = try #require(engine.player.currentItem)
+            let currentGroup = try #require(
+                try await currentItem.asset.loadMediaSelectionGroup(for: .legible)
+            )
+            #expect(currentItem.currentMediaSelection.selectedMediaOption(in: currentGroup) == nil)
+            try await waitForAppliedMediaSelection {
+                let result = await engine.toggleNativeSubtitles()
+                #expect(result == .enabled(label: menuChoice.displayName))
+            } where: {
+                $0 === currentItem
+                    && $0.currentMediaSelection.selectedMediaOption(in: currentGroup) != nil
+            }
+            #expect(
+                currentItem.currentMediaSelection.selectedMediaOption(in: currentGroup)?
+                    .extendedLanguageTag
+                    == menuChoice.extendedLanguageTag
+            )
+        }
+
+        @Test
+        @MainActor
+        func onlyAnInstalledItemCanReportThatItHasNoSubtitleTracks() async throws {
+            let fixture = try makeSimpleMedia(host: "subtitle-no-tracks.fixture.bilivideo.com")
+            let engine = makeFixtureEngine(
+                bridge: makeFixtureBridge(FixtureRangeTransport(media: fixture.media))
+            )
+            defer { engine.stop() }
+            #expect(await engine.toggleNativeSubtitles() == .superseded)
+
+            try await engine.load(
+                PlaybackRequest(
+                    media: .dash(
+                        PlaybackManifest(
+                            videoRepresentations: [fixture.video],
+                            audioTracks: [.original(representations: [fixture.audio])]
+                        )
+                    )
+                ),
+                identity: PlaybackItemIdentity(bvid: "BV1SubtitleNoTracks", cid: 307)
+            )
+            #expect(await engine.toggleNativeSubtitles() == .noTracks)
+        }
+
         @Test
         @MainActor
         func engineSerializesSubtitleResetAcrossABALoads() async throws {

@@ -4,13 +4,19 @@ import BiliUI
 
 /// 楼中楼展开后底部的页码条：`‹ 1 … 5 6 [7] 8 9 … N ›`，点数字直接翻到那一页，箭头翻到前后页。
 ///
-/// 排布取 BiliUI 的 `PageNumberSlots`，与来源列表的悬浮页码条一致；不做悬浮玻璃、悬停展开与输入页码跳转（侧栏里
-/// 常驻显示、一行放得下）。每次配置按页码重建子视图；当前页与总页数归 `PlaybackCommentReplyState`，翻页意图经
+/// 宽度足够时按 BiliUI 的 `PageNumberSlots` 显示页码；空间不足时保留两侧箭头与当前页进度。
+/// 页码变化时重建数字，前后箭头保留焦点并更新目标；当前页与总页数归 `PlaybackCommentReplyState`，翻页意图经
 /// `onShowPage` 交回控制器。属于播放侧栏的原生 item，用 AppKit 的理由见 ARCHITECTURE「原生 AppKit 集合视图」的
 /// 播放侧栏一条。
 @MainActor
 final class NativePlaybackCommentReplyPager: NSView {
-    /// 页码与箭头的最小边长：比侧栏正文略小，十一格加间距在最窄的侧栏里也放得下一行。
+    /// 页码条暂时被加载状态替代时，面板据此恢复本来正在翻页的方向。
+    enum Direction {
+        case previous
+        case next
+    }
+
+    /// 页码与箭头的最小边长，比侧栏正文略小。
     static let itemSize: CGFloat = 24
     private static let itemSpacing: CGFloat = 2
     /// 数字两侧的留白：多位页码不贴边，当前页的胶囊底也不显得局促。
@@ -18,6 +24,7 @@ final class NativePlaybackCommentReplyPager: NSView {
 
     nonisolated override var isFlipped: Bool { true }
     private var slotViews: [NSView] = []
+    private var compactPage: CurrentPageView?
     private var onShowPage: ((Int) -> Void)?
 
     override init(frame frameRect: NSRect) {
@@ -45,18 +52,29 @@ final class NativePlaybackCommentReplyPager: NSView {
         pageCount: Int,
         onShowPage: @escaping (Int) -> Void
     ) {
-        reset()
         self.onShowPage = onShowPage
         let pageCount = max(1, pageCount)
         let currentPage = min(max(1, currentPage), pageCount)
-        var views: [NSView] = [
-            arrow(
-                "chevron.left",
-                label: CommentsUIStrings.localized("上一页"),
-                target: currentPage - 1,
-                pageCount: pageCount
-            )
-        ]
+        guard compactPage?.page != currentPage || compactPage?.pageCount != pageCount else {
+            return
+        }
+        let direction = focusedDirection
+        let previous =
+            (slotViews.first as? PageButton)
+            ?? arrow("chevron.left", label: CommentsUIStrings.localized("上一页"))
+        let next =
+            (slotViews.last as? PageButton)
+            ?? arrow("chevron.right", label: CommentsUIStrings.localized("下一页"))
+        previous.page = currentPage - 1
+        previous.isEnabled = currentPage > 1
+        next.page = currentPage + 1
+        next.isEnabled = currentPage < pageCount
+        if previous.superview == nil { addSubview(previous) }
+        if next.superview == nil { addSubview(next) }
+
+        for view in slotViews.dropFirst().dropLast() { view.removeFromSuperview() }
+        compactPage?.removeFromSuperview()
+        var views: [NSView] = [previous]
         for slot in PageNumberSlots.slots(currentPage: currentPage, pageCount: pageCount) {
             switch slot {
             case .page(let page) where page == currentPage:
@@ -69,51 +87,104 @@ final class NativePlaybackCommentReplyPager: NSView {
                 views.append(gap)
             }
         }
-        views.append(
-            arrow(
-                "chevron.right",
-                label: CommentsUIStrings.localized("下一页"),
-                target: currentPage + 1,
-                pageCount: pageCount
-            )
-        )
-        for view in views { addSubview(view) }
+        views.append(next)
+        let compactPage = CurrentPageView(page: currentPage, pageCount: pageCount, showsTotal: true)
+        compactPage.isHidden = true
+        addSubview(compactPage, positioned: .below, relativeTo: next)
+        self.compactPage = compactPage
+        for view in views.dropFirst().dropLast() {
+            addSubview(view, positioned: .below, relativeTo: next)
+        }
         slotViews = views
+        if let direction {
+            let arrow = direction == .previous ? previous : next
+            if window?.firstResponder !== arrow || !arrow.isEnabled {
+                focusArrow(in: direction)
+            }
+        }
         needsLayout = true
+    }
+
+    var focusedDirection: Direction? {
+        guard let button = window?.firstResponder as? PageButton,
+            button.superview === self, let compactPage
+        else { return nil }
+        if button === slotViews.first { return .previous }
+        if button === slotViews.last { return .next }
+        return button.page < compactPage.page ? .previous : .next
+    }
+
+    /// 当前方向在首尾页不可用时，把同一组内的另一个箭头交给用户。
+    func focusArrow(in direction: Direction) {
+        let first = slotViews.first as? PageButton
+        let last = slotViews.last as? PageButton
+        let candidates = direction == .previous ? [first, last] : [last, first]
+        guard !isHidden, let button = candidates.compactMap({ $0 }).first(where: \.isEnabled)
+        else { return }
+        window?.makeFirstResponder(button)
     }
 
     func reset() {
         for view in slotViews { view.removeFromSuperview() }
         slotViews.removeAll(keepingCapacity: true)
+        compactPage?.removeFromSuperview()
+        compactPage = nil
         onShowPage = nil
     }
 
-    /// 整行水平居中；放不下时从左边排起，超出部分被面板裁掉。
     override func layout() {
         super.layout()
-        let widths = slotViews.map { max(Self.itemSize, ceil($0.fittingSize.width)) }
-        let total =
-            widths.reduce(0, +) + Self.itemSpacing * CGFloat(max(0, widths.count - 1))
-        var x = max(0, (bounds.width - total) / 2)
+        guard let compactPage,
+            let previous = slotViews.first as? PageButton,
+            let next = slotViews.last as? PageButton
+        else { return }
+
+        let regularWidths = slotViews.map { max(Self.itemSize, ceil($0.fittingSize.width)) }
+        let showsCompactPage = Self.totalWidth(regularWidths) > bounds.width
+        if compactPage.isHidden == showsCompactPage {
+            let numberSlots = slotViews.dropFirst().dropLast()
+            // 前后箭头始终是同一组视图；只有焦点所在的数字即将隐藏时才交给同方向的箭头。
+            if showsCompactPage, let window, let focused = window.firstResponder as? PageButton,
+                numberSlots.contains(where: { $0 === focused })
+            {
+                let arrow = focused.page < compactPage.page ? previous : next
+                if arrow.isEnabled { window.makeFirstResponder(arrow) }
+            }
+            compactPage.isHidden = !showsCompactPage
+            for slot in numberSlots { slot.isHidden = showsCompactPage }
+        }
+        if showsCompactPage {
+            let widthBetweenGaps = max(0, bounds.width - 2 * Self.itemSpacing)
+            let arrowWidth = min(Self.itemSize, widthBetweenGaps / 2)
+            let summaryWidth = min(
+                ceil(compactPage.fittingSize.width),
+                widthBetweenGaps - 2 * arrowWidth
+            )
+            layoutRow([previous, compactPage, next], widths: [arrowWidth, summaryWidth, arrowWidth])
+        } else {
+            layoutRow(slotViews, widths: regularWidths)
+        }
+    }
+
+    private static func totalWidth(_ widths: [CGFloat]) -> CGFloat {
+        widths.reduce(0, +) + itemSpacing * CGFloat(max(0, widths.count - 1))
+    }
+
+    private func layoutRow(_ views: [NSView], widths: [CGFloat]) {
+        var x = max(0, (bounds.width - Self.totalWidth(widths)) / 2)
         let y = max(0, (bounds.height - Self.itemSize) / 2)
-        for (view, width) in zip(slotViews, widths) {
+        for (view, width) in zip(views, widths) {
             view.frame = NSRect(x: x, y: y, width: width, height: Self.itemSize)
             x += width + Self.itemSpacing
         }
     }
 
-    private func arrow(
-        _ symbol: String,
-        label: String,
-        target: Int,
-        pageCount: Int
-    ) -> NSButton {
-        let button = PageButton(page: target) { [weak self] in self?.onShowPage?($0) }
+    private func arrow(_ symbol: String, label: String) -> PageButton {
+        let button = PageButton(page: 0) { [weak self] in self?.onShowPage?($0) }
         button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
         button.imagePosition = .imageOnly
         button.toolTip = label
         button.setAccessibilityLabel(label)
-        button.isEnabled = target >= 1 && target <= pageCount
         return button
     }
 
@@ -138,7 +209,7 @@ final class NativePlaybackCommentReplyPager: NSView {
 /// 页码条里的一格按钮：无边框，点按时把自己的页码交给页码条。
 @MainActor
 private final class PageButton: NSButton {
-    private let page: Int
+    var page: Int
     private let onPress: (Int) -> Void
 
     init(page: Int, onPress: @escaping (Int) -> Void) {
@@ -184,6 +255,7 @@ private final class PagerLabel: NSView {
         super.init(frame: .zero)
         label.font = NativePlaybackCommentReplyPager.numberFont
         label.alignment = .center
+        label.lineBreakMode = .byTruncatingMiddle
         label.setAccessibilityElement(false)
         addSubview(label)
         setAccessibilityElement(false)
@@ -215,10 +287,14 @@ private final class PagerLabel: NSView {
 /// 当前页：强调色胶囊底上的页码，不可点按；读屏读作“当前第 n 页，共 N 页”（静态文本读不出“已选”）。
 @MainActor
 private final class CurrentPageView: NSView {
+    let page: Int
+    let pageCount: Int
     private let label: PagerLabel
 
-    init(page: Int, pageCount: Int) {
-        label = PagerLabel(text: "\(page)")
+    init(page: Int, pageCount: Int, showsTotal: Bool = false) {
+        self.page = page
+        self.pageCount = pageCount
+        label = PagerLabel(text: showsTotal ? "\(page) / \(pageCount)" : "\(page)")
         super.init(frame: .zero)
         wantsLayer = true
         addSubview(label)

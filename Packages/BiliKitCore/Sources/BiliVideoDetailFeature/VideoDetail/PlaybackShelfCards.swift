@@ -31,6 +31,7 @@ struct RecentlyWatchedShelfCards {
                 avatarURL: nil,
                 showsAvatar: false,
                 coverTrailingText: VideoDurationFormatting.string(seconds: entry.durationSeconds),
+                coverProgressFraction: isNowPlaying ? nil : entry.coverProgressFraction,
                 footerLeadingText: entry.ownerName,
                 footerTrailingText: positionText,
                 accessibilityLabel: ListFormatter.localizedString(

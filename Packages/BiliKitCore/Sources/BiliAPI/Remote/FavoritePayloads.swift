@@ -125,7 +125,7 @@ struct FavoriteFolderInfoPayload: Decodable, Sendable {
 
 /// 收藏夹里的一条，映射为 `FavoriteItem`。
 ///
-/// 字段在解码时都按可缺省处理。不可用的条目（判定与先后见 `unavailability`）本来就打不开，接口常给不全：缺标题、
+/// 字段在解码时都按可缺省处理。番剧、影视与不可用条目的接口字段常给不全：缺标题、
 /// 作者、时长或收藏时间时留空由卡片省略，不让整页失败；既没有合规 BVID、条目 ID 也不是正数的行无法成为卡片，丢弃。
 /// 可播放的普通视频严格校验：BVID、标题、作者与收藏时间不合规时整页失败。`attr` 的 bit7（仅自己可见）不影响播放，
 /// 按普通视频处理。
@@ -146,11 +146,12 @@ struct FavoriteMediaPayload: Decodable, Sendable {
     let attr: Int?
     let favoritedAt: Int64?
     let bvid: String?
-    let ogv: FavoriteOGVPayload?
+    let ogv: LibraryProgramPayload?
     let hasOGV: Bool
+    let ugc: FavoriteUGCPayload?
 
     private enum CodingKeys: String, CodingKey {
-        case id, type, title, cover, duration, upper, attr, bvid, ogv
+        case id, type, title, cover, duration, upper, attr, bvid, ogv, ugc
         case favoritedAt = "fav_time"
         case legacyBVID = "bv_id"
     }
@@ -168,17 +169,34 @@ struct FavoriteMediaPayload: Decodable, Sendable {
         bvid =
             container.decodeLossyIfPresent(String.self, forKey: .bvid)
             ?? container.decodeLossyIfPresent(String.self, forKey: .legacyBVID)
-        ogv = container.decodeLossyIfPresent(FavoriteOGVPayload.self, forKey: .ogv)
+        ogv = container.decodeLossyIfPresent(LibraryProgramPayload.self, forKey: .ogv)
         // `ogv` 是对象就算番剧／影视，即使里面的字段解不出来；null 或缺失才不是。
         hasOGV = (try? container.decodeNil(forKey: .ogv)) == false
+        ugc = container.decodeLossyIfPresent(FavoriteUGCPayload.self, forKey: .ugc)
     }
 
     func model() throws -> FavoriteItem? {
         let validBVID = bvid.flatMap { BVID.isValid($0) ? $0 : nil }
-        if let unavailability {
+        if let reason = fallbackUnavailability {
+            let program: LibraryProgram? =
+                if case .pgc(let label) = reason {
+                    libraryProgram(
+                        episodeID: ogv?.episodeID,
+                        seasonID: ogv?.seasonID,
+                        bvid: validBVID,
+                        cid: ugc?.firstCID?.value,
+                        label: label
+                    )
+                } else {
+                    nil
+                }
             let fallbackIdentity = id.flatMap { $0 > 0 ? "fav-\(type ?? 0)-\($0)" : nil }
             guard let identity = validBVID ?? fallbackIdentity else { return nil }
-            return unavailableModel(id: identity, unavailability: unavailability)
+            return supplementalModel(
+                id: identity,
+                unavailability: program == nil ? reason : nil,
+                program: program
+            )
         }
         guard let validBVID,
             let title, !title.isEmpty,
@@ -209,11 +227,11 @@ struct FavoriteMediaPayload: Decodable, Sendable {
         return id
     }
 
-    /// 判定不可用的原因；type 2 的普通视频可以播放，返回 nil。
+    /// 检查普通视频之外的条目；type 2 的普通视频返回 nil。
     ///
     /// 已失效优先：失效的合集或番剧同样打不开，“已失效”比类别更准确；其次番剧与影视（`ogv` 非空，不论 type），
     /// 再按 type 区分合集、音频与其他未知类型。
-    var unavailability: LibraryItemUnavailability? {
+    private var fallbackUnavailability: LibraryItemUnavailability? {
         if let attr, attr & 1 != 0 {
             return .invalid
         }
@@ -235,10 +253,11 @@ struct FavoriteMediaPayload: Decodable, Sendable {
         }
     }
 
-    /// 不可用行的宽松映射：缺失或不合规的标题、作者、时长与收藏时间都留空。
-    private func unavailableModel(
+    /// 节目与不可用行的宽松映射：缺失或不合规的标题、作者、时长与收藏时间都留空。
+    private func supplementalModel(
         id: String,
-        unavailability: LibraryItemUnavailability
+        unavailability: LibraryItemUnavailability?,
+        program: LibraryProgram?
     ) -> FavoriteItem {
         let owner: VideoOwner? =
             if let upper, let name = upper.name, !name.isEmpty, let mid = upper.mid, mid >= 0 {
@@ -251,13 +270,14 @@ struct FavoriteMediaPayload: Decodable, Sendable {
             title: title.flatMap { $0.isEmpty ? nil : RemoteHTMLText.plainText($0) },
             coverURL: cover.flatMap(WebImageURL.parse),
             owner: owner,
-            // 不可用行的时长常为 0 或缺失，都按未知处理、不显示。
+            // 这些行的时长常为 0 或缺失，都按未知处理。
             durationSeconds: duration.flatMap { $0 > 0 ? $0 : nil },
             favoritedAt: favoritedAt.flatMap {
                 $0 > 0 ? Date(timeIntervalSince1970: TimeInterval($0)) : nil
             },
             unavailability: unavailability,
-            videoAID: videoAID
+            videoAID: videoAID,
+            program: program
         )
     }
 }
@@ -280,16 +300,11 @@ struct FavoriteUpperPayload: Decodable, Sendable {
     }
 }
 
-/// 收藏夹条目的 `ogv`（番剧、影视）：只读分类名作为角标原文。
-struct FavoriteOGVPayload: Decodable, Sendable {
-    let typeName: String?
+/// 收藏夹条目的 `ugc`：只取稿件 CID，让缺节目编号的番剧条目可以按稿件和分 P 查询。
+struct FavoriteUGCPayload: Decodable, Sendable {
+    let firstCID: FlexibleInt64?
 
     private enum CodingKeys: String, CodingKey {
-        case typeName = "type_name"
-    }
-
-    init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        typeName = container.decodeLossyIfPresent(String.self, forKey: .typeName)
+        case firstCID = "first_cid"
     }
 }

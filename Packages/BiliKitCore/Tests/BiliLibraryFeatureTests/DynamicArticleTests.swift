@@ -34,6 +34,7 @@ struct DynamicArticleTests {
 
         model.open(try Self.item(id: "1"))
         try await repository.waitUntilCallCount(1)
+        #expect(!model.hasReadableArticle)
         model.open(try Self.item(id: "2"))
         try await repository.waitUntilReturnCount(1)
         await repository.release("1")
@@ -41,6 +42,7 @@ struct DynamicArticleTests {
         await Self.settle()
 
         #expect(model.article == .loaded(second))
+        #expect(model.hasReadableArticle)
         model.open(try Self.item(id: "2"))
         await Self.settle()
         #expect(await repository.requestedIDs == ["1", "2"])
@@ -49,6 +51,7 @@ struct DynamicArticleTests {
 
         model.close()
         #expect(model.article == .idle)
+        #expect(!model.hasReadableArticle)
     }
 
     /// 接口给的像素尺寸不可信：极窄或极长的比例也排出至少 1 点宽、高宽比有上限的图，换算请求像素时不溢出。
@@ -143,6 +146,52 @@ struct DynamicArticleTests {
             }
         }
         #expect(pictureIndexes == [0])
+    }
+
+    @Test
+    func unavailableSectionsLinkToTheCurrentArticleInTheBrowser() throws {
+        let article = try Self.article(
+            id: "321",
+            blocks: [.browserOnly(title: "https://example.invalid/card"), .unsupported]
+        )
+        let reader = DynamicArticleReaderController(
+            rendering: makeDynamicCardRendering(),
+            readingPosition: DynamicArticleReadingPosition()
+        )
+        defer { reader.tearDown() }
+        let root = reader.rootView
+        root.frame = CGRect(x: 0, y: 0, width: 560, height: 420)
+        root.layoutSubtreeIfNeeded()
+        var opened: [URL] = []
+        reader.update(
+            .init(article: article, title: "标题", byline: "作者", bodySize: 17),
+            onOpenLink: { _ in Issue.record("段落中的网页入口不经应用内链接路由") },
+            onOpenPictures: { _ in Issue.record("段落中的网页入口不是图片") },
+            onOpenInBrowser: { opened.append($0) }
+        )
+
+        let document = root.textView.attributedString()
+        var destinations: [(url: URL, index: Int)] = []
+        document.enumerateAttribute(.link, in: NSRange(location: 0, length: document.length)) {
+            value,
+            range,
+            _ in
+            if let url = value as? URL { destinations.append((url, range.location)) }
+        }
+        let expected = try #require(URL(string: "https://t.bilibili.com/321"))
+        #expect(destinations.map { $0.url } == [expected, expected])
+        for destination in destinations {
+            #expect(
+                reader.textView(
+                    root.textView,
+                    clickedOnLink: destination.url,
+                    at: destination.index
+                )
+            )
+        }
+        let outside = try #require(URL(string: "https://example.invalid/card"))
+        #expect(reader.textView(root.textView, clickedOnLink: outside, at: 0))
+        #expect(opened == [expected, expected])
     }
 
     private static func text(

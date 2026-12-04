@@ -554,17 +554,24 @@ public struct VideoPlayback: Sendable, Equatable {
     ///
     /// 播放器在继续播放或拖动前据此判断是否需要先重取 playurl，见 BiliPlayback 的 `PlaybackSourceExpiry`。
     public let mediaExpiresAt: Date?
+    /// 节目取流的模式。
+    ///
+    /// 试看不参与完整进度和连播，普通稿件没有节目模式。
+    public let programAccess: ProgramPlaybackAccess?
+    public var isProgramPreview: Bool { programAccess == .preview }
 
     public init(
         media: PlaybackMedia,
         mediaHeaders: [String: String],
         resumeMetadata: PlaybackResumeMetadata? = nil,
-        mediaExpiresAt: Date? = nil
+        mediaExpiresAt: Date? = nil,
+        programAccess: ProgramPlaybackAccess? = nil
     ) {
         self.media = media
         self.mediaHeaders = mediaHeaders
         self.resumeMetadata = resumeMetadata
         self.mediaExpiresAt = mediaExpiresAt
+        self.programAccess = programAccess
     }
 }
 

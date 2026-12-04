@@ -114,33 +114,19 @@ final class DynamicCardVideoView: NativeCardPressableView {
     override func layout() {
         super.layout()
         typealias Geometry = DynamicCardGeometry
-        cover.frame = NSRect(x: 0, y: 0, width: Geometry.videoCoverWidth, height: bounds.height)
+        let layout = Geometry.videoLayout(for: bounds.width)
+        cover.frame = layout.cover
         let badge = durationLabel.fittingSize
+        let badgeWidth = min(badge.width, max(0, layout.cover.width - Geometry.videoBadgeInset * 2))
         durationLabel.frame = NSRect(
-            x: Geometry.videoCoverWidth - badge.width - Geometry.videoBadgeInset,
-            y: bounds.height - badge.height - Geometry.videoBadgeInset,
-            width: badge.width,
+            x: max(0, layout.cover.width - badgeWidth - Geometry.videoBadgeInset),
+            y: max(0, layout.cover.height - badge.height - Geometry.videoBadgeInset),
+            width: badgeWidth,
             height: badge.height
         )
-        let x = Geometry.videoCoverWidth + Geometry.videoTextInset
-        let width = max(0, bounds.width - x - Geometry.videoTextInset)
-        let titleHeight = ceil(
-            Geometry.videoTitleFont.boundingRectForFont.height
-                * CGFloat(Geometry.videoTitleLines)
-        )
-        titleLabel.preferredMaxLayoutWidth = width
-        titleLabel.frame = NSRect(
-            x: x,
-            y: Geometry.videoTextInset,
-            width: width,
-            height: titleHeight
-        )
-        statsLabel.frame = NSRect(
-            x: x,
-            y: bounds.height - Geometry.videoTextInset - Geometry.videoStatsHeight,
-            width: width,
-            height: Geometry.videoStatsHeight
-        )
+        titleLabel.preferredMaxLayoutWidth = layout.title.width
+        titleLabel.frame = layout.title
+        statsLabel.frame = layout.stats
     }
 
     /// 播放与弹幕数，各带一个 SF Symbol；认不出的计数省略。

@@ -122,8 +122,8 @@ struct NativeVideoGridTopPin: Equatable {
 /// 调用方用 `request()` 递增 `requestID`；网格把偏移真正设到顶部后才把 `acknowledgedRequestID` 写成该 ID。
 /// 两者不等表示请求还没落地：网格在落地前被重建，新网格从已确认的 ID 起步，仍会执行它。
 public struct NativeVideoGridScrollResetState: Equatable, Sendable {
-    private(set) var requestID: UInt64 = 0
-    var acknowledgedRequestID: UInt64 = 0
+    package private(set) var requestID: UInt64 = 0
+    package var acknowledgedRequestID: UInt64 = 0
 
     public init() {}
 

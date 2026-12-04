@@ -15,6 +15,7 @@ struct AVPlayerContainerView: NSViewRepresentable {
     let renderer: CoreAnimationDanmakuRenderer
     let controller: DanmakuPresentationController
     let blocksNativePlaybackInteraction: Bool
+    let keyboardFocusScope: PlayerKeyboardFocusScope
     let resumeNotice: PlaybackResumeNotice?
     let previewEndedNotice: String?
     let restartFromBeginning: () -> Void
@@ -94,7 +95,10 @@ struct AVPlayerContainerView: NSViewRepresentable {
     }
 
     private func update(_ view: NativePlayerHostView, context: Context) {
-        view.setPlaybackPreparationBlocked(blocksNativePlaybackInteraction)
+        view.setPlaybackPreparationBlocked(
+            blocksNativePlaybackInteraction,
+            keyboardFocusScope: keyboardFocusScope
+        )
         view.requestMomentaryPlaybackRate = beginMomentaryPlaybackRate
         view.finishMomentaryPlaybackRate = endMomentaryPlaybackRate
         view.seekByTransportOffset = seekByTransportOffset

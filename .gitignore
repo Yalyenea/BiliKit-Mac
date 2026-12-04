@@ -2,6 +2,7 @@
 .DS_Store
 
 # Xcode local state and build products
+/.tmp/
 DerivedData/
 *.xcresult/
 *.xcuserstate

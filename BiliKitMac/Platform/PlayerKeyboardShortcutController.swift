@@ -1,6 +1,12 @@
 import AppKit
 import BiliPlayback
 
+/// 播放快捷键的焦点范围，由宿主按当前播放页设置，不持有窗口或播放器。
+enum PlayerKeyboardFocusScope: Equatable {
+    case window
+    case program(isReady: Bool)
+}
+
 /// 播放器键盘快捷键：本地 key monitor、长按临时倍速、离散快捷键与焦点让渡规则。
 ///
 /// 以 content overlay 中的弹幕层为锚点取所在窗口，因此 detached 全屏窗口里同样生效。由
@@ -29,6 +35,10 @@ final class PlayerKeyboardShortcutController {
 
     weak var anchorView: NSView?
     weak var feedbackPresenter: PlayerOverlayModel?
+    private weak var playerFocusRoot: NSView?
+    private var restrictsShortcutsToPlayer = false
+    /// 由 AVKit 全屏代理回调同步；只有携带弹幕层的窗口可以接管按键。
+    var isPresentingFullScreen = false
     private var keyboardMonitor: Any?
     private var keyboardInputEnabled = true
     private var keyboardState = PlayerKeyboardInputState()
@@ -57,6 +67,17 @@ final class PlayerKeyboardShortcutController {
     var onChooseFavoriteFolders: () -> PlayerEngagementFeedback? = { nil }
     /// 回车呼出发送弹幕的输入胶囊；输入框随即取得焦点，之后的按键不再经过这里（`focusedResponderOwnsKeys`）。
     var onOpenDanmakuComposer: () -> Void = {}
+
+    /// 宿主提供 AVKit 焦点边界；番剧把窗口内快捷键限制在这棵子树里，两种范围切换时都结束在途按压。
+    func setPlayerFocusRoot(_ root: NSView, restrictsShortcutsToPlayer: Bool) {
+        guard
+            playerFocusRoot !== root
+                || self.restrictsShortcutsToPlayer != restrictsShortcutsToPlayer
+        else { return }
+        playerFocusRoot = root
+        self.restrictsShortcutsToPlayer = restrictsShortcutsToPlayer
+        cancelInputSession()
+    }
 
     func setKeyboardInputEnabled(_ enabled: Bool) {
         guard keyboardInputEnabled != enabled else { return }
@@ -89,13 +110,13 @@ final class PlayerKeyboardShortcutController {
         ) { [weak self] event in
             if event.type == .leftMouseDown {
                 DispatchQueue.main.async { @MainActor [weak self] in
-                    self?.cancelIfEditableResponder()
+                    self?.cancelIfFocusIsOutsidePlayback()
                 }
                 return event
             }
             guard let snapshot = Self.keyboardSnapshot(from: event) else {
                 DispatchQueue.main.async { @MainActor [weak self] in
-                    self?.cancelIfEditableResponder()
+                    self?.cancelIfFocusIsOutsidePlayback()
                 }
                 return event
             }
@@ -115,9 +136,7 @@ final class PlayerKeyboardShortcutController {
 
     private func handleKeyboardEvent(_ event: KeyboardEventSnapshot) -> Bool {
         guard let captureWindow = anchorView?.window else { return false }
-        let responderOwnsKeys = Self.focusedResponderOwnsKeys(
-            captureWindow.firstResponder
-        )
+        let responderOwnsKeys = yieldsToFocusedResponder(in: captureWindow)
         guard
             PlayerKeyboardEventScope.captures(
                 isEnabled: keyboardInputEnabled,
@@ -185,6 +204,7 @@ final class PlayerKeyboardShortcutController {
                     guard let self, self.keyboardLongPressID == pressID else {
                         return
                     }
+                    guard self.canContinueTimedShortcut() else { return }
                     self.keyboardLongPressTask = nil
                     self.keyboardLongPressID = nil
                     self.applyKeyboardActions(
@@ -227,7 +247,9 @@ final class PlayerKeyboardShortcutController {
                     let result = await self.onToggleSubtitles()
                     guard !Task.isCancelled else { return }
                     self.subtitleToggleTask = nil
-                    self.feedbackPresenter?.showFeedback(.subtitles(result))
+                    if let feedback = PlayerShortcutFeedback(subtitleToggleResult: result) {
+                        self.feedbackPresenter?.showFeedback(feedback)
+                    }
                 }
             case .toggleFullScreen:
                 // 全屏过渡本身就是反馈，不再显示徽标。
@@ -274,7 +296,9 @@ final class PlayerKeyboardShortcutController {
             } catch {
                 return
             }
-            guard let self, self.likeHoldID == pressID else { return }
+            guard let self, self.likeHoldID == pressID,
+                self.canContinueTimedShortcut()
+            else { return }
             self.applyKeyboardActions(
                 self.keyboardState.likeProgressDeadlineReached(pressID: pressID)
             )
@@ -288,7 +312,7 @@ final class PlayerKeyboardShortcutController {
             } catch {
                 return
             }
-            guard self.likeHoldID == pressID else { return }
+            guard self.likeHoldID == pressID, self.canContinueTimedShortcut() else { return }
             self.likeHoldTask = nil
             self.likeHoldID = nil
             self.applyKeyboardActions(
@@ -297,20 +321,44 @@ final class PlayerKeyboardShortcutController {
         }
     }
 
-    private func cancelIfEditableResponder() {
-        guard
-            let window = anchorView?.window,
-            Self.focusedResponderOwnsKeys(window.firstResponder)
-        else { return }
+    private func cancelIfFocusIsOutsidePlayback() {
+        guard let window = anchorView?.window, yieldsToFocusedResponder(in: window) else { return }
         cancelInputSession()
     }
 
-    /// 播放窗口里只有正在输入的文本拿走快捷键。
+    private func canContinueTimedShortcut() -> Bool {
+        if let window = anchorView?.window, !yieldsToFocusedResponder(in: window) {
+            return true
+        }
+        // 有些焦点变化由 SwiftUI 在事件送达后提交，计时到点时必须再确认。
+        cancelInputSession()
+        return false
+    }
+
+    /// 在弹幕层所在窗口把按键让给编辑中的文本和播放器外的操作控件。
     ///
-    /// 按钮、列表等其余控件即使持有焦点（点击空白、关闭评论图片预览后交还给缩略图、AVKit 全屏控件）
-    /// 也不让出，空格、方向键始终控制播放；只可选择、不可编辑的文本同样不拦截。评论图片预览在自己的子窗口
-    /// 面板里，事件不属于播放窗口，不经这里判断。
+    /// 番剧还让窗口内的选集焦点保有按键；独立 AVKit 全屏仍可控制播放。
+    func yieldsToFocusedResponder(in window: NSWindow) -> Bool {
+        let responder = window.firstResponder
+        if Self.isEditingText(responder) { return true }
+        if isPresentingFullScreen, anchorView?.window === window, window !== playerFocusRoot?.window
+        {
+            return false
+        }
+        if let playerFocusRoot, let view = responder as? NSView,
+            view === playerFocusRoot || view.isDescendant(of: playerFocusRoot)
+        {
+            return false
+        }
+        return restrictsShortcutsToPlayer || Self.isActionControl(responder)
+    }
+
+    /// 初次交接播放焦点时，用户正在编辑的文本与已聚焦的操作控件继续接收按键。
     static func focusedResponderOwnsKeys(_ responder: NSResponder?) -> Bool {
+        isEditingText(responder) || isActionControl(responder)
+    }
+
+    private static func isEditingText(_ responder: NSResponder?) -> Bool {
         switch responder {
         case let textView as NSTextView:
             return textView.isEditable
@@ -319,6 +367,16 @@ final class PlayerKeyboardShortcutController {
         default:
             return false
         }
+    }
+
+    private static func isActionControl(_ responder: NSResponder?) -> Bool {
+        guard let view = responder as? NSView, !view.isHiddenOrHasHiddenAncestor else {
+            return false
+        }
+        if let control = view as? NSControl { return control.isEnabled }
+        // 评论行的自绘操作也遵守按钮键盘契约，按 AppKit 辅助角色识别，无需依赖各个页面的具体类型。
+        let role = view.accessibilityRole()
+        return (role == .button || role == .link) && view.isAccessibilityEnabled()
     }
 
     private nonisolated static func keyboardSnapshot(

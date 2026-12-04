@@ -10,11 +10,12 @@ import Testing
 /// 是不可用卡片，角标与读屏标签写出原因。
 struct WatchLaterCardFormattingTests {
     @Test(arguments: [
-        (WatchLaterProgress.finished, completedText),
-        (.watched(seconds: 65), "1:05/10:00"),
-        (.notStarted, "10:00")
+        (WatchLaterProgress.finished, completedText, nil as Double?),
+        (.watched(seconds: 65), "1:05/10:00", 65.0 / 600),
+        (.notStarted, "10:00", nil)
     ])
-    func coverTextFollowsTheProgress(progress: WatchLaterProgress, expected: String) {
+    func coverFollowsTheProgress(progress: WatchLaterProgress, expected: String, fraction: Double?)
+    {
         let presentation = WatchLaterCardPresentation(
             item: item(progress: progress),
             locale: Locale(identifier: "zh-Hans")
@@ -22,6 +23,7 @@ struct WatchLaterCardFormattingTests {
 
         #expect(presentation.coverTrailingText == expected)
         #expect(presentation.nativeCard.coverTrailingText == expected)
+        #expect(presentation.nativeCard.coverProgressFraction == fraction)
     }
 
     @Test
@@ -75,12 +77,13 @@ struct WatchLaterCardFormattingTests {
     ])
     func unavailableItemsShowTheReason(unavailability: LibraryItemUnavailability, reason: String) {
         let presentation = WatchLaterCardPresentation(
-            item: item(progress: .notStarted, unavailability: unavailability),
+            item: item(progress: .watched(seconds: 65), unavailability: unavailability),
             locale: Locale(identifier: "zh-Hans")
         )
 
         #expect(presentation.unavailableReason == reason)
         #expect(presentation.nativeCard.availability == .unavailable(badge: reason))
+        #expect(presentation.nativeCard.coverProgressFraction == nil)
         #expect(presentation.accessibilityLabel.contains(reason))
     }
 

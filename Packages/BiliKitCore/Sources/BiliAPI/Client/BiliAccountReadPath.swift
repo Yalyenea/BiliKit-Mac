@@ -7,6 +7,10 @@
 public enum BiliAccountReadPath {
     /// 主播放与 AI 配音、测速样本共用的 WBI playurl。
     public static let playURL = "/x/player/wbi/playurl"
+    /// 番剧与影视的作品、正片及其剧集身份。
+    public static let programSeason = "/pgc/view/web/season"
+    /// 番剧与影视的 Web 取流；服务端按实际观看权益返回正片或试看。
+    public static let programPlayURL = "/pgc/player/web/v2/playurl"
     /// 播放器信息：字幕目录只按账户读取，分段章节有凭据时按账户读取、无凭据时匿名请求。
     public static let playerInfo = "/x/player/wbi/v2"
     /// 弹幕分段。

@@ -87,31 +87,48 @@ struct FeedRefreshTests {
 
     @Test
     @MainActor
-    func onlySuccessfulSameQueryRefreshAdvancesSearchGeneration() async {
-        let fixture = ContentFixtures()
+    func retryingFailedSearchRefreshKeepsTheSubmittedQueryAndDraft() async {
+        let old = ContentFixtures(bvid: "BV1SearchOld", title: "上一次搜索结果")
+        let fresh = ContentFixtures(bvid: "BV1SearchNew", title: "刷新后的搜索结果")
         let repository = FeedRepositoryStub(search: { request, attempt in
-            if attempt == 3 { throw ContentApplicationError.requestRestricted(.httpStatus412) }
-            return fixture.searchPage(page: request.page)
+            if attempt == 2 { throw ContentApplicationError.requestRestricted(.httpStatus412) }
+            return (attempt == 1 ? old : fresh).searchPage(page: request.page)
         })
         let model = BrowseViewModel(
             useCase: FeedUseCase(repository: repository)
         )
+        var recorded: [String] = []
+        let session = VideoSearchSession(browseModel: model) { recorded.append($0) }
+        let criteria = SearchCriteria.video(VideoSearchCriteria(query: "macOS"))
+        let request = SearchRequest(criteria: criteria, page: 1)
 
-        model.search(.video(VideoSearchCriteria(query: "macOS")))
+        session.selectCategory(.video)
+        session.draft = "macOS"
+        session.submit()
+        model.activateSearch(criteria)
         await model.waitForCurrentTask()
+
+        session.submit()
+        session.draft = "Swift"
+        await model.waitForCurrentTask()
+
+        #expect(BrowseFeed.search.loadedBVIDs(model) == [old.bvid])
         #expect(model.successfulRefreshGeneration(for: .search) == 0)
-
-        model.search(.video(VideoSearchCriteria(query: "macOS")))
-        await model.waitForCurrentTask()
-        #expect(model.successfulRefreshGeneration(for: .search) == 1)
-
-        model.search(.video(VideoSearchCriteria(query: "macOS")))
-        #expect(model.isRefreshing)
-        await model.waitForCurrentTask()
-
-        #expect(model.successfulRefreshGeneration(for: .search) == 1)
         #expect(model.refreshError == .requestRestricted(.httpStatus412))
-        #expect(await repository.searchRequests.count == 3)
+
+        model.retry(.search(request))
+        model.retry(.search(request))
+        #expect(model.isRefreshing)
+        #expect(BrowseFeed.search.loadedBVIDs(model) == [old.bvid])
+        await model.waitForCurrentTask()
+
+        #expect(BrowseFeed.search.loadedBVIDs(model) == [fresh.bvid])
+        #expect(model.successfulRefreshGeneration(for: .search) == 1)
+        #expect(model.refreshError == nil)
+        #expect(await repository.searchRequests == [request, request, request])
+        #expect(session.draft == "Swift")
+        #expect(session.submittedCriteria == criteria)
+        #expect(recorded == ["macOS", "macOS"])
     }
 
     @Test(arguments: [BrowseFeed.recommendation, .popular, .search])

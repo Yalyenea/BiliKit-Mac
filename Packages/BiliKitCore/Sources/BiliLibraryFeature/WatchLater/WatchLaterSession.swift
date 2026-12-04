@@ -83,7 +83,7 @@ public final class WatchLaterSession {
         model.firstPageCursor = { [weak self] in self?.firstPageRequest() }
     }
 
-    /// 有筛选或关键词在起作用（排序不算）；结果为空时界面据此给出“清除筛选”。
+    /// 有筛选或关键词在起作用（排序不算）；结果为空时界面据此给出恢复动作。
     public var narrowsResults: Bool {
         appliedFilters.activeFilterCount > 0 || !appliedKeyword.isEmpty
     }
@@ -118,15 +118,17 @@ public final class WatchLaterSession {
         model.reloadReplacingContent()
     }
 
-    /// 清除进度、加入时间、时长筛选与关键词，保留排序。
+    /// 清除进度、加入时间和时长筛选，保留排序、已应用的关键词和搜索草稿。
     public func clearFilters() {
         filterSelection.resetFilters()
-        var cleared = appliedFilters
-        cleared.resetFilters()
-        let filtersChanged = cleared != appliedFilters
-        appliedFilters = cleared
-        let keywordChanged = keyword.clear()
-        guard filtersChanged || keywordChanged else { return }
+        guard appliedFilters.activeFilterCount > 0 else { return }
+        appliedFilters.resetFilters()
+        model.reloadReplacingContent()
+    }
+
+    /// 清除关键词与草稿，仍按已有筛选和排序加载。
+    public func clearSearch() {
+        guard keyword.clear() else { return }
         model.reloadReplacingContent()
     }
 

@@ -74,20 +74,20 @@ struct NativeMediaSelectionGroups {
         )
     }
 
-    /// 记下 `item` 上的音轨与字幕选择；`subtitlePreference` 是关闭字幕前最后选中的一项。
+    /// 记下 `item` 上的音轨与字幕选择；当前轨已关闭时沿用最后记住的选项。
     func snapshot(
         of item: AVPlayerItem,
         subtitlePreference: NativeSubtitleSelectionPreference?
     ) -> NativeMediaSelectionSnapshot {
         let selection = item.currentMediaSelection
+        let subtitle = legible.flatMap(selection.selectedMediaOption(in:))
         return NativeMediaSelectionSnapshot(
             audio: audible.flatMap(selection.selectedMediaOption(in:)).map(
                 MediaSelectionOptionMatch.init
             ),
-            subtitle: legible.flatMap(selection.selectedMediaOption(in:)).map(
-                MediaSelectionOptionMatch.init
-            ),
-            subtitlePreference: subtitlePreference
+            subtitle: subtitle.map(MediaSelectionOptionMatch.init),
+            subtitlePreference: subtitle.map(NativeSubtitleSelectionPreference.init)
+                ?? subtitlePreference
         )
     }
 
@@ -117,9 +117,8 @@ struct NativeMediaSelectionSnapshot {
 /// 在另一个 asset 的同类选项组里找回同一选项的依据：显示名与扩展语言标记。
 ///
 /// 换源后 master playlist 按同样的音轨与字幕重新生成，但属于另一个 asset。两者都来自 playlist 的 NAME 与
-/// LANGUAGE，重新生成时不变，同一组里也不重复（AI 配音的显示名映射时已去重）。不用系统属性列表：新清单少了某条
-/// 配音时它可能指向另一条选项。
-struct MediaSelectionOptionMatch {
+/// LANGUAGE，重新生成时不变。新清单少了一轨时，系统属性列表可能指向别的选项；遇到同名同语言的多个候选时保持默认。
+struct MediaSelectionOptionMatch: Sendable {
     let displayName: String
     let extendedLanguageTag: String?
 
@@ -129,10 +128,11 @@ struct MediaSelectionOptionMatch {
     }
 
     func option(in group: AVMediaSelectionGroup) -> AVMediaSelectionOption? {
-        group.options.first {
+        let candidates = group.options.lazy.filter {
             $0.isPlayable
                 && $0.displayName == displayName
                 && $0.extendedLanguageTag == extendedLanguageTag
-        }
+        }.prefix(2)
+        return candidates.count == 1 ? candidates.first : nil
     }
 }

@@ -52,13 +52,30 @@ enum PlayerShortcutFeedback: Equatable {
     case volume(Int)
     case playback(Bool)
     case danmaku(Bool)
-    case subtitles(NativeSubtitleToggleResult)
+    case subtitleEnabled(label: String)
+    case subtitleDisabled
+    case subtitleNoTracks
+    case subtitleUnavailable
     case engagement(PlayerEngagementFeedback)
     case action(PlayerActionFeedback)
 
+    /// 被新操作或播放项取代的请求不产生新徽标，也不发读屏通告。
+    init?(subtitleToggleResult result: NativeSubtitleToggleResult) {
+        switch result {
+        case .enabled(let label): self = .subtitleEnabled(label: label)
+        case .disabled: self = .subtitleDisabled
+        case .noTracks: self = .subtitleNoTracks
+        case .unavailable: self = .subtitleUnavailable
+        case .superseded: return nil
+        }
+    }
+
     var tier: Tier {
         switch self {
-        case .momentaryRate, .relativeSeek, .volume, .playback, .danmaku, .subtitles: .echo
+        case .momentaryRate, .relativeSeek, .volume, .playback, .danmaku, .subtitleEnabled,
+            .subtitleDisabled:
+            .echo
+        case .subtitleNoTracks, .subtitleUnavailable: .message
         case .engagement(let feedback): feedback.tier
         case .action(let feedback): feedback.tier
         }
@@ -70,7 +87,9 @@ enum PlayerShortcutFeedback: Equatable {
     /// 当下就翻转；全屏时看不到按钮，在结果的位置先显示这一句，结果到达后原位换成结果（`PlayerOverlayModel.showFeedback`）。
     var isWriteRequest: Bool {
         switch self {
-        case .momentaryRate, .relativeSeek, .volume, .playback, .danmaku, .subtitles: false
+        case .momentaryRate, .relativeSeek, .volume, .playback, .danmaku, .subtitleEnabled,
+            .subtitleDisabled, .subtitleNoTracks, .subtitleUnavailable:
+            false
         case .engagement(let feedback): feedback.isWriteRequest
         case .action(let feedback): feedback.isWriteRequest
         }
@@ -90,9 +109,10 @@ enum PlayerShortcutFeedback: Equatable {
             isPlaying ? AppStrings.localized("播放") : AppStrings.localized("暂停")
         case .danmaku(let enabled):
             enabled ? AppStrings.localized("弹幕 开") : AppStrings.localized("弹幕 关")
-        case .subtitles(.enabled(let label)): AppStrings.localized("字幕 \(label)")
-        case .subtitles(.disabled): AppStrings.localized("字幕 关")
-        case .subtitles(.unavailable): AppStrings.localized("无可用字幕")
+        case .subtitleEnabled(let label): AppStrings.localized("字幕 \(label)")
+        case .subtitleDisabled: AppStrings.localized("字幕 关")
+        case .subtitleNoTracks: AppStrings.localized("无可用字幕")
+        case .subtitleUnavailable: AppStrings.localized("字幕暂不可用")
         }
     }
 
@@ -109,9 +129,8 @@ enum PlayerShortcutFeedback: Equatable {
             isPlaying ? "play.fill" : "pause.fill"
         case .danmaku(let enabled):
             enabled ? "text.bubble.fill" : "text.bubble"
-        case .subtitles(.enabled): "captions.bubble.fill"
-        case .subtitles(.disabled), .subtitles(.unavailable):
-            "captions.bubble"
+        case .subtitleEnabled: "captions.bubble.fill"
+        case .subtitleDisabled, .subtitleNoTracks, .subtitleUnavailable: "captions.bubble"
         }
     }
 
@@ -129,9 +148,10 @@ enum PlayerShortcutFeedback: Equatable {
             isPlaying ? AppStrings.localized("已开始播放") : AppStrings.localized("已暂停播放")
         case .danmaku(let enabled):
             enabled ? AppStrings.localized("弹幕已开启") : AppStrings.localized("弹幕已关闭")
-        case .subtitles(.enabled(let label)): AppStrings.localized("字幕已开启，\(label)")
-        case .subtitles(.disabled): AppStrings.localized("字幕已关闭")
-        case .subtitles(.unavailable): AppStrings.localized("当前视频没有可用字幕")
+        case .subtitleEnabled(let label): AppStrings.localized("字幕已开启，\(label)")
+        case .subtitleDisabled: AppStrings.localized("字幕已关闭")
+        case .subtitleNoTracks: AppStrings.localized("当前视频没有可用字幕")
+        case .subtitleUnavailable: label
         }
     }
 

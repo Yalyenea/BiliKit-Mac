@@ -29,7 +29,24 @@ extension WatchProgressWindowConnection {
             useCase: WatchProgressUseCase(repository: repository),
             timeline: timeline,
             resolveTarget: { [weak videoModel] identity, loadIntent in
-                guard let context = videoModel?.presentedContext else { return nil }
+                guard let videoModel else { return nil }
+                if let program = videoModel.presentedProgramPlayback {
+                    guard program.identity == identity, !program.playback.isProgramPreview,
+                        let aid = program.episode.aid,
+                        let pgc = WatchProgressPGCIdentity(
+                            seasonID: program.season.id,
+                            episodeID: program.episode.id,
+                            seasonType: program.season.type
+                        )
+                    else { return nil }
+                    return WatchProgressTarget(
+                        aid: aid,
+                        identity: identity,
+                        loadIntent: loadIntent,
+                        pgc: pgc
+                    )
+                }
+                guard let context = videoModel.presentedContext else { return nil }
                 return WatchProgressTargetResolution.resolve(
                     aid: context.detail.aid,
                     bvid: context.detail.bvid,

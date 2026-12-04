@@ -6,7 +6,7 @@ import Testing
 
 @testable import BiliAPI
 
-/// 固定观看历史契约：按分类请求（全部、视频、专栏），行按业务类型映射为稿件、专栏或不可用条目（认不出的行跳过、不让
+/// 固定观看历史契约：按分类请求（全部、视频、专栏），行按业务类型映射为稿件、节目、专栏或不可用条目（认不出的行跳过、不让
 /// 整页失败），沿游标翻页；关键词不为空时在分类里搜索、按页码翻页；设备按 `dt` 区分，上次看到第一个分 P 时带出它的 CID；
 /// 页大小越界、游标损坏、拿另一种读取的游标或没有授权器时在发请求前失败。
 struct BiliAPIClientHistoryTests {
@@ -37,7 +37,7 @@ struct BiliAPIClientHistoryTests {
                     firstPageCID: 900_201
                 )
         )
-        // 番剧是不可用条目；接口用 -1 表示已看完，按整段时长；历史的 CID 是上次看到的那一 P，不是第一个分 P 时不作提示。
+        // 缺少定位标识的番剧留作不可用条目。稿件的 -1 表示已看完；上次 CID 不是第一个分 P 时不作预取提示。
         #expect(page.items[1].content == .unavailable(.pgc(label: nil)))
         #expect(
             page.items[2].content
@@ -104,12 +104,14 @@ struct BiliAPIClientHistoryTests {
     /// 专栏的 `oid` 是 cv 号、封面在 `covers`；文集按上次读到的那一篇（`cid`）打开、ID 与单篇专栏不同；直播等字段不全
     /// 的行是不可用条目；缺 `history` 或标题的行（含稿件）跳过，不让整页失败。
     @Test
-    func historyMapsArticlesAndSkipsUnreadableRows() async throws {
+    func historyMapsProgramsAndArticlesAndSkipsUnreadableRows() async throws {
         let transport = StubTransport(
             responses: [
                 jsonResponse(
                     #"""
                     {"code":0,"data":{"cursor":{"max":1,"view_at":1,"business":"article"},"list":[
+                      {"title":"电影","badge":"电影","view_at":1700000400,"progress":65,"duration":600,
+                       "history":{"oid":"42","bvid":"BV1HistoryProgram","cid":422,"business":"pgc"}},
                       {"title":"专栏甲","cover":"","covers":["https://i0.hdslb.com/bfs/article/FIXTURE_A.png"],
                        "author_name":"作者甲","author_mid":10001,"view_at":1700000300,"badge":"专栏",
                        "history":{"oid":54000001,"business":"article","dt":2}},
@@ -120,7 +122,11 @@ struct BiliAPIClientHistoryTests {
                       {"title":"缺身份的行","view_at":1700000050},
                       {"title":"","author_name":"作者","author_mid":1,"view_at":1700000045,"progress":1,"duration":10,
                        "history":{"bvid":"BV1HistoryBad","business":"archive"}},
-                      {"title":"","view_at":1700000040,"history":{"oid":54000003,"business":"article"}}
+                      {"title":"","view_at":1700000040,"history":{"oid":54000003,"business":"article"}},
+                      {"title":"按 BV 和 CID 定位的电影","view_at":1700000030,"progress":21,"duration":600,
+                       "history":{"bvid":"BV1Ns411b7Eb","cid":10522483,"business":"pgc"}},
+                      {"title":"只有 BV 的电影","view_at":1700000020,"progress":35,"duration":600,
+                       "history":{"bvid":"BV1Ns411b7Eb","business":"pgc"}}
                     ]}}
                     """#
                 )
@@ -130,19 +136,42 @@ struct BiliAPIClientHistoryTests {
 
         let page = try await client.watchHistory(WatchHistoryQuery(filter: .all), pageSize: 20)
 
-        #expect(page.items.map(\.id) == ["cv54000001", "article-list:900", "live:3001"])
         #expect(
-            page.items.map(\.content) == [
-                .article(cv: 54_000_001), .article(cv: 54_000_002), .unavailable(.unsupported)
+            page.items.map(\.id) == [
+                "pgc:42", "cv54000001", "article-list:900", "live:3001", "pgc:1700000030",
+                "pgc:1700000020"
             ]
         )
         #expect(
-            page.items[0].coverURL?.absoluteString
+            page.items.map(\.content) == [
+                .program(
+                    LibraryProgram(reference: .episode(42), label: "电影"),
+                    progressSeconds: 65,
+                    durationSeconds: 600
+                ),
+                .article(cv: 54_000_001), .article(cv: 54_000_002), .unavailable(.unsupported),
+                .program(
+                    LibraryProgram(
+                        reference: .archive(bvid: "BV1Ns411b7Eb", cid: 10_522_483),
+                        label: nil
+                    ),
+                    progressSeconds: 21,
+                    durationSeconds: 600
+                ),
+                .program(
+                    LibraryProgram(reference: .archive(bvid: "BV1Ns411b7Eb", cid: nil), label: nil),
+                    progressSeconds: nil,
+                    durationSeconds: 600
+                )
+            ]
+        )
+        #expect(
+            page.items[1].coverURL?.absoluteString
                 == "https://i0.hdslb.com/bfs/article/FIXTURE_A.png"
         )
-        #expect(page.items[0].owner?.name == "作者甲")
-        #expect(page.items[0].device == .web)
-        // 六行少于每页条数：到底。
+        #expect(page.items[1].owner?.name == "作者甲")
+        #expect(page.items[1].device == .web)
+        // 本页原始行数少于每页条数：到底。
         #expect(page.continuation == nil)
     }
 

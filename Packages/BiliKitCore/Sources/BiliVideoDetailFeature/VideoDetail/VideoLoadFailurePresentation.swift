@@ -9,6 +9,8 @@ extension VideoLoadFailure {
         switch self {
         case .content(let error):
             error.isRetryable
+        case .program:
+            false
         case .playback:
             true
         }
@@ -18,6 +20,8 @@ extension VideoLoadFailure {
         switch self {
         case .content(let error):
             error.videoDetailFailureText.title
+        case .program:
+            VideoDetailFeatureStrings.localized("无法播放此剧集")
         case .playback:
             VideoDetailFeatureStrings.localized("无法准备播放")
         }
@@ -27,6 +31,21 @@ extension VideoLoadFailure {
         switch self {
         case .content(let error):
             error.videoDetailFailureText.message
+        case .program(let reason):
+            switch reason {
+            case .membershipRequired:
+                VideoDetailFeatureStrings.localized("此剧集需要大会员观看。")
+            case .paymentRequired:
+                VideoDetailFeatureStrings.localized("此剧集需要单独购买。")
+            case .accessRestricted:
+                VideoDetailFeatureStrings.localized("当前账号无法观看此剧集。")
+            case .regionRestricted:
+                VideoDetailFeatureStrings.localized("此剧集在当前地区不可播放。")
+            case .drmUnsupported:
+                VideoDetailFeatureStrings.localized("此剧集的受保护媒体需要在哔哩哔哩观看。")
+            case .previewUnavailable:
+                VideoDetailFeatureStrings.localized("此剧集的试看片段暂不可播放。")
+            }
         case .playback:
             VideoDetailFeatureStrings.localized("当前媒体轨道或网络响应无法交给系统播放器。")
         }

@@ -101,6 +101,40 @@ struct VideoSearchSessionTests {
         #expect(session.category == .all)
     }
 
+    @Test
+    func removingOneFilterKeepsTheOtherAndTheQueryThatProducedTheResults() throws {
+        var recorded: [String] = []
+        let session = makeSession { recorded.append($0) }
+        session.search(keyword: "猫")
+        var selection = SearchFilterSelection()
+        selection.duration = .overSixtyMinutes
+        selection.publication = .lastSevenDays
+        session.applyFilters(selection)
+        let filtered = try #require(session.submittedCriteria)
+        guard case .video(let video) = filtered else {
+            Issue.record("加了筛选的综合应按视频提交")
+            return
+        }
+        session.draft = "猫 插画"
+
+        session.clearDurationFilter()
+        #expect(session.filterSelection.duration == .all)
+        #expect(session.appliedPublicationFilter == .lastSevenDays)
+        #expect(
+            session.submittedCriteria
+                == .video(
+                    VideoSearchCriteria(query: "猫", publicationRange: video.publicationRange)
+                )
+        )
+
+        session.clearPublicationFilter()
+        #expect(session.appliedPublicationFilter == .all)
+        #expect(session.category == .all)
+        #expect(session.submittedCriteria == .all(query: "猫"))
+        #expect(session.draft == "猫 插画")
+        #expect(recorded == ["猫"])
+    }
+
     /// 换分类以同一查询词替换已提交的条件、不写搜索历史；各分类的排序互不影响，视频的选择跨分类保留。
     @Test
     func switchingCategoriesKeepsTheQueryWithoutRecordingHistory() {
@@ -119,6 +153,11 @@ struct VideoSearchSessionTests {
         session.selectUserOrder(.mostFans)
         #expect(session.submittedCriteria == .user(query: "猫", order: .mostFans))
 
+        session.selectCategory(.program)
+        #expect(session.submittedCriteria == .program(query: "猫", scope: .animation))
+        session.selectProgramScope(.filmAndTelevision)
+        #expect(session.submittedCriteria == .program(query: "猫", scope: .filmAndTelevision))
+
         session.selectCategory(.video)
         #expect(
             session.submittedCriteria == .video(VideoSearchCriteria(query: "猫", order: .mostPlayed))
@@ -135,17 +174,19 @@ struct VideoSearchSessionTests {
         let source = makeSession()
         source.search(keyword: "猫")
         source.selectArticleOrder(.mostRead)
-        source.selectCategory(.user)
         source.selectUserOrder(.highestLevel)
+        source.selectCategory(.program)
+        source.selectProgramScope(.filmAndTelevision)
         var recorded: [String] = []
         let restored = makeSession { recorded.append($0) }
 
         restored.restore(source.snapshot)
 
-        #expect(restored.category == .user)
+        #expect(restored.category == .program)
         #expect(restored.articleOrder == .mostRead)
         #expect(restored.userOrder == .highestLevel)
-        #expect(restored.submittedCriteria == .user(query: "猫", order: .highestLevel))
+        #expect(restored.programScope == .filmAndTelevision)
+        #expect(restored.submittedCriteria == .program(query: "猫", scope: .filmAndTelevision))
         #expect(recorded.isEmpty)
     }
 

@@ -6,7 +6,7 @@ import Testing
 @testable import BiliLibraryFeature
 
 /// 稍后再看会话：排序、应用筛选、提交或清空关键词都以新条件的第一页从空列表重新加载，旧条件的在途结果不并入；
-/// 弹窗草稿未应用不发请求，超长的关键词提交被忽略；有筛选或关键词时界面可给出“清除筛选”；`reset` 与账户变化把条件
+/// 弹窗草稿未应用不发请求，超长的关键词提交被忽略；清除搜索与筛选只撤回对应条件；`reset` 与账户变化把条件
 /// 恢复为默认。
 @Suite(.timeLimit(.minutes(1)))
 struct WatchLaterSessionTests {
@@ -149,17 +149,19 @@ struct WatchLaterSessionTests {
         #expect(await repository.requests.count == 1)
     }
 
-    /// 清空搜索框即恢复全部；清除筛选同时清掉关键词，保留排序。
     @Test
     @MainActor
-    func clearingRestoresEverythingButTheOrder() async {
+    func clearingFiltersAndSearchPreservesTheOtherConditions() async {
         let repository = WatchLaterRepositoryStub(
             results: [
                 laterPage(["BV1A"], page: 1, next: nil),
                 laterPage([], page: 1, next: nil),
+                laterPage([], page: 1, next: nil),
                 laterPage(["BV1A"], page: 1, next: nil),
                 laterPage([], page: 1, next: nil),
                 laterPage(["BV1A"], page: 1, next: nil),
+                laterPage(["BV1A"], page: 1, next: nil),
+                laterPage([], page: 1, next: nil),
                 laterPage(["BV1A"], page: 1, next: nil)
             ]
         )
@@ -182,19 +184,34 @@ struct WatchLaterSessionTests {
         selection.duration = .underTenMinutes
         session.applyFilters(selection)
         await model.waitForCurrentTask()
+        session.searchDraft = "猫"
+        session.submitSearch()
+        await model.waitForCurrentTask()
+        session.searchDraft = "猫咪"
         #expect(session.narrowsResults)
 
         session.clearFilters()
         await model.waitForCurrentTask()
 
-        #expect(
-            session.firstPageRequest()
-                == WatchLaterRequest(criteria: WatchLaterCriteria(order: .oldestAdded))
+        let broadSearch = WatchLaterRequest(
+            criteria: WatchLaterCriteria(order: .oldestAdded, keyword: "猫")
         )
+        #expect(await repository.requests.last == broadSearch)
         #expect(session.filterSelection.activeFilterCount == 0)
+        #expect(session.searchDraft == "猫咪")
+
+        session.applyFilters(selection)
+        await model.waitForCurrentTask()
+        session.clearSearch()
+        await model.waitForCurrentTask()
+
+        let filteredList = WatchLaterRequest(
+            criteria: WatchLaterCriteria(order: .oldestAdded, duration: .underTenMinutes)
+        )
+        #expect(await repository.requests.last == filteredList)
+        #expect(session.filterSelection.activeFilterCount == 1)
         #expect(session.searchDraft.isEmpty)
-        #expect(!session.narrowsResults)
-        #expect(await repository.requests.count == 6)
+        #expect(await repository.requests.count == 9)
     }
 
     @Test

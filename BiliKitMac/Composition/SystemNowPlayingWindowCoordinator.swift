@@ -83,6 +83,7 @@ final class SystemNowPlayingWindowCoordinator {
         guard !isClosed else { return }
         withObservationTracking {
             _ = videoModel.presentedContext
+            _ = videoModel.presentedProgramPlayback
             _ = videoModel.presentedPlaybackIdentity
             _ = videoModel.state
         } onChange: { [weak self] in
@@ -95,11 +96,9 @@ final class SystemNowPlayingWindowCoordinator {
     }
 
     private func synchronize(with timeline: PlaybackTimelineSnapshot) {
-        guard let context = videoModel.presentedContext,
-            let identity = videoModel.presentedPlaybackIdentity,
+        guard let identity = videoModel.presentedPlaybackIdentity,
             timeline.identity == identity,
-            context.detail.bvid == identity.bvid,
-            context.selectedPage.cid == identity.cid,
+            let presentation = presentation(for: identity),
             let itemIdentifier = connection.currentItemIdentifier()
         else {
             controller.removeWindow(windowID)
@@ -119,16 +118,32 @@ final class SystemNowPlayingWindowCoordinator {
             generation: generation,
             playbackIdentity: identity,
             playerItemIdentifier: itemIdentifier,
-            presentation: SystemNowPlayingPresentation(
-                totalTitle: context.detail.title,
-                artist: context.detail.owner.name,
-                partTitle: context.selectedPage.title,
-                partCount: context.pages.count,
-                coverURL: context.detail.coverURL
-            ),
+            presentation: presentation,
             timeline: timeline,
             defaultPlaybackRate: connection.currentDefaultPlaybackRate(),
             perform: connection.perform
+        )
+    }
+
+    private func presentation(for identity: PlaybackItemIdentity) -> SystemNowPlayingPresentation? {
+        if let program = videoModel.presentedProgramPlayback, program.identity == identity {
+            return SystemNowPlayingPresentation(
+                totalTitle: program.season.title,
+                artist: "",
+                partTitle: program.episode.title,
+                partCount: program.season.episodes.count,
+                coverURL: program.season.coverURL
+            )
+        }
+        guard let context = videoModel.presentedContext, context.detail.bvid == identity.bvid,
+            context.selectedPage.cid == identity.cid
+        else { return nil }
+        return SystemNowPlayingPresentation(
+            totalTitle: context.detail.title,
+            artist: context.detail.owner.name,
+            partTitle: context.selectedPage.title,
+            partCount: context.pages.count,
+            coverURL: context.detail.coverURL
         )
     }
 }

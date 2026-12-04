@@ -1,6 +1,7 @@
 import AVFoundation
 import AppKit
 import BiliApplication
+import BiliPlayback
 import BiliVideoDetailFeature
 import SwiftUI
 import Testing
@@ -46,6 +47,20 @@ struct PlayerOverlayModelTests {
         #expect(model.feedback?.interruptsAnnouncement == true)
         model.showFeedback(.volume(40))
         #expect(model.feedback?.interruptsAnnouncement == true)
+    }
+
+    @Test
+    func subtitleFeedbackExplainsFailuresAndOmitsSupersededRequests() throws {
+        let noTracks = try #require(PlayerShortcutFeedback(subtitleToggleResult: .noTracks))
+        #expect(noTracks.label == AppStrings.localized("无可用字幕"))
+        #expect(noTracks.accessibilityLabel == AppStrings.localized("当前视频没有可用字幕"))
+        #expect(noTracks.tier == .message)
+
+        let unavailable = try #require(PlayerShortcutFeedback(subtitleToggleResult: .unavailable))
+        #expect(unavailable.label == AppStrings.localized("字幕暂不可用"))
+        #expect(unavailable.accessibilityLabel == unavailable.label)
+        #expect(unavailable.tier == .message)
+        #expect(PlayerShortcutFeedback(subtitleToggleResult: .superseded) == nil)
     }
 
     @Test(arguments: [

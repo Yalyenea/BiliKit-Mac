@@ -5,9 +5,8 @@ import Foundation
 
 /// 观看历史卡片的已格式化文字、缩略图地址、可用性与读屏标签，由列表网格映射为原生卡片（`nativeCard`）。
 ///
-/// 进度、观看时间与设备文案在这里格式化，渲染侧只消费这些文字。封面右下角：视频是进度，专栏是「专栏」。番剧、课程、直播
-/// 等应用里打不开的条目是不可用卡片，角标与读屏标签写出原因（与稍后再看、收藏夹同一套原因文字）。作者缺失或没有头像地址时
-/// 不显示对应的位置。卡片 ID 是条目的 `id`：只有视频是合法 BV 号，卡片菜单的视频写操作与链接因此只出现在视频卡片上。
+/// 进度、观看时间与设备文案在这里格式化。视频与可定位的节目显示进度，专栏显示「专栏」。打不开的条目由角标与读屏说明原因；
+/// 作者或头像缺失时省略对应位置。卡片 ID 是条目的 `id`。
 public struct WatchHistoryCardPresentation: Sendable, Equatable {
     public let id: String
     public let title: String
@@ -19,9 +18,11 @@ public struct WatchHistoryCardPresentation: Sendable, Equatable {
     public let footerTrailingText: String
     /// 日期前的观看设备图标（SF Symbol 名）；设备未知时为 nil。
     public let footerTrailingSymbolName: String?
-    /// 不可用的原因（角标文字）；视频与专栏为 nil。
+    /// 不可用的原因（角标文字）；能打开时为 nil。
     public let unavailableReason: String?
     public let accessibilityLabel: String
+    private let coverProgressFraction: Double?
+    private let isProgram: Bool
     /// UP 主入口；MID 无效（不可用条目常见 0）时由 `NativeVideoCardPresentation` 丢弃。
     let owner: NativeVideoCardOwner?
 
@@ -30,6 +31,8 @@ public struct WatchHistoryCardPresentation: Sendable, Equatable {
         let coverText: String?
         let spokenKind: String?
         let reason: String?
+        let programLabel: String?
+        let fraction: Double?
         switch item.content {
         case .video(_, let progressSeconds, let durationSeconds, _):
             let progress = LibraryCardFormatting.progress(
@@ -38,16 +41,46 @@ public struct WatchHistoryCardPresentation: Sendable, Equatable {
                 locale: locale
             )
             coverText = progress
+            fraction = VideoDurationFormatting.inProgressFraction(
+                positionSeconds: progressSeconds,
+                durationSeconds: durationSeconds
+            )
             spokenKind = LibraryFeatureStrings.localized("观看进度 \(progress)", locale: locale)
+            reason = nil
+            programLabel = nil
+        case .program(let program, let progressSeconds, let durationSeconds):
+            let label = LibraryUnavailabilityFormatting.programLabel(program.label, locale: locale)
+            programLabel = label
+            if let progressSeconds, let durationSeconds {
+                let progress = LibraryCardFormatting.progress(
+                    progressSeconds: progressSeconds,
+                    durationSeconds: durationSeconds,
+                    locale: locale
+                )
+                coverText = progress
+                fraction = VideoDurationFormatting.inProgressFraction(
+                    positionSeconds: progressSeconds,
+                    durationSeconds: durationSeconds
+                )
+                spokenKind = LibraryFeatureStrings.localized("观看进度 \(progress)", locale: locale)
+            } else {
+                coverText = label
+                spokenKind = nil
+                fraction = nil
+            }
             reason = nil
         case .article:
             coverText = LibraryFeatureStrings.localized("专栏", locale: locale)
             spokenKind = coverText
             reason = nil
+            programLabel = nil
+            fraction = nil
         case .unavailable(let unavailability):
             coverText = nil
             reason = LibraryUnavailabilityFormatting.reason(unavailability, locale: locale)
             spokenKind = reason
+            programLabel = nil
+            fraction = nil
         }
         id = item.id
         title = item.title
@@ -55,14 +88,17 @@ public struct WatchHistoryCardPresentation: Sendable, Equatable {
         avatarURL = BiliImageThumbnail.url(item.owner?.avatarURL, size: .avatar)
         showsAvatar = item.owner?.avatarURL != nil
         coverTrailingText = coverText
+        coverProgressFraction = fraction
         footerLeadingText = item.owner?.name ?? ""
         owner = item.owner.map { NativeVideoCardOwner(memberID: $0.id, name: $0.name) }
         footerTrailingText = viewedAt
         footerTrailingSymbolName = item.device.map(WatchHistoryCardFormatting.symbolName)
         unavailableReason = reason
+        isProgram = programLabel != nil
         accessibilityLabel = ListFormatter.localizedString(
             byJoining: [
                 item.title,
+                programLabel,
                 spokenKind,
                 item.owner?.name,
                 viewedAt,
@@ -79,11 +115,13 @@ public struct WatchHistoryCardPresentation: Sendable, Equatable {
             avatarURL: avatarURL,
             showsAvatar: showsAvatar,
             coverTrailingText: coverTrailingText,
+            coverProgressFraction: coverProgressFraction,
             footerLeadingText: footerLeadingText,
             footerTrailingText: footerTrailingText,
             footerTrailingSymbolName: footerTrailingSymbolName,
             accessibilityLabel: accessibilityLabel,
             availability: unavailableReason.map { .unavailable(badge: $0) } ?? .available,
+            isProgram: isProgram,
             owner: owner
         )
     }

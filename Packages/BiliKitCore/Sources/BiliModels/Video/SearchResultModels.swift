@@ -68,12 +68,13 @@ public struct SearchUser: Identifiable, Sendable, Equatable {
     }
 }
 
-/// 搜索的一页：四个分类共用页码信息，条目按分类区分；页码、页大小与总数都来自接口，映射时拒绝非正页码与页大小、负总数。
+/// 搜索的一页：各分类共用页码信息，条目按分类区分；页码、页大小与总数都来自接口，映射时拒绝非正页码与页大小、负总数。
 public struct SearchResultPage: Sendable, Equatable {
     /// 一页的条目。
     public enum Results: Sendable, Equatable {
         /// 综合与视频；`topUsers` 只在综合的第一页非空（接口之后各页重复同一批，映射时丢弃）。
         case videos([SearchVideo], topUsers: [SearchUser])
+        case programs([ProgramCatalogItem])
         case articles([SearchArticle])
         case users([SearchUser])
 
@@ -81,6 +82,7 @@ public struct SearchResultPage: Sendable, Equatable {
         public var isEmpty: Bool {
             switch self {
             case .videos(let videos, let topUsers): videos.isEmpty && topUsers.isEmpty
+            case .programs(let programs): programs.isEmpty
             case .articles(let articles): articles.isEmpty
             case .users(let users): users.isEmpty
             }

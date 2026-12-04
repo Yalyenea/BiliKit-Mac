@@ -16,11 +16,10 @@ import BiliModels
 final class NativePlaybackCommentRepliesPanelView: NSView {
     nonisolated override var isFlipped: Bool { true }
     private let headerLabel = NSTextField(labelWithString: "")
-    private let statusLabel = NSTextField(labelWithString: "")
+    private let statusLabel = NSTextField(wrappingLabelWithString: "")
     /// 加载中的小转圈，与评论列表页脚一致。
     ///
-    /// 何时露出已由 `NativePlaybackCommentRepliesFooter.loading` 决定
-    /// （`PlaybackCommentReplyState.isLoadingStatusVisible`），这里不再延迟。读屏读它的标签。
+    /// 何时露出取共用页脚布局；旁边的状态文字提供读屏说明。
     private let loadingSpinner = NSProgressIndicator.sidebarLoadingSpinner(controlSize: .small)
     private let expandButton = NSButton(title: "", target: nil, action: nil)
     private let collapseButton = NSButton(
@@ -48,6 +47,8 @@ final class NativePlaybackCommentRepliesPanelView: NSView {
     ///
     /// 调大只在看长对话后多留几行空闲视图；调小则翻页时更常新建行。
     static let spareRowLimit = 10
+    private static let statusAccessorySpacing: CGFloat = 8
+    private static let retryButtonHeight: CGFloat = 24
 
     /// 正在显示的回复行，顺序与回复一致。
     private var replyRows: [NativePlaybackCommentRowView] = []
@@ -56,6 +57,10 @@ final class NativePlaybackCommentRepliesPanelView: NSView {
     /// 上一次配置显示的是哪一楼的哪些回复；只用来判断这次哪些行是新出现的。
     private var shownRootID: CommentID?
     private var shownReplyIDs: Set<CommentID> = []
+    /// 进入对话的回复身份；返回原页或换楼时丢弃。
+    private var dialogOriginID: CommentID?
+    /// 页码条被加载状态暂时替代时记下翻页方向；仅在收起按钮仍保有临时焦点时恢复。
+    private var suspendedPageDirection: NativePlaybackCommentReplyPager.Direction?
     private var thread: CommentThread?
     private var replyState: PlaybackCommentReplyState?
     private var textRenderer: NativePlaybackCommentTextRenderer?
@@ -79,8 +84,12 @@ final class NativePlaybackCommentRepliesPanelView: NSView {
         layer?.cornerRadius = 9
         headerLabel.font = .preferredFont(forTextStyle: .callout)
         headerLabel.textColor = .secondaryLabelColor
+        headerLabel.lineBreakMode = .byTruncatingTail
         statusLabel.font = .preferredFont(forTextStyle: .callout)
         statusLabel.textColor = .secondaryLabelColor
+        statusLabel.maximumNumberOfLines = 2
+        statusLabel.lineBreakMode = .byTruncatingTail
+        statusLabel.cell?.truncatesLastVisibleLine = true
         for button in [expandButton, collapseButton, retryButton, backButton, loadMoreButton] {
             button.bezelStyle = .rounded
             button.controlSize = .small
@@ -114,8 +123,6 @@ final class NativePlaybackCommentRepliesPanelView: NSView {
         backButton.action = #selector(closeDialog)
         loadMoreButton.target = self
         loadMoreButton.action = #selector(loadMoreDialog)
-        loadingSpinner.setAccessibilityElement(true)
-        loadingSpinner.setAccessibilityLabel(CommentsUIStrings.localized("回复加载中…"))
         for subview in [
             headerLabel,
             statusLabel,
@@ -162,6 +169,18 @@ final class NativePlaybackCommentRepliesPanelView: NSView {
         onOpenAuthorSpace: ((CommentAuthor) -> Void)?,
         rowActions: NativePlaybackCommentRowActions?
     ) {
+        let sameThread = shownRootID == thread.id
+        let previousFocus = sameThread ? window?.firstResponder as? NSView : nil
+        let previousPageDirection = sameThread ? pager.focusedDirection : nil
+        let wasInDialog = sameThread && self.replyState?.dialog != nil
+        if !sameThread {
+            dialogOriginID = nil
+            suspendedPageDirection = nil
+        }
+        let focusedDialogOrigin = dialogOriginID.flatMap { origin in
+            replyRows.first { $0.commentForLayout?.id == origin }?.dialogFocusControl
+        }
+        let opensFocusedDialog = focusedDialogOrigin != nil && previousFocus === focusedDialogOrigin
         self.thread = thread
         self.replyState = replyState
         self.textRenderer = textRenderer
@@ -179,8 +198,11 @@ final class NativePlaybackCommentRepliesPanelView: NSView {
             retireRows(replyRows)
             replyRows = []
             isHidden = true
+            loadingSpinner.setSpinning(false)
             shownRootID = thread.id
             shownReplyIDs = []
+            dialogOriginID = nil
+            suspendedPageDirection = nil
             return
         }
         isHidden = false
@@ -229,7 +251,10 @@ final class NativePlaybackCommentRepliesPanelView: NSView {
                 onOpenPictures: onOpenPictures,
                 onOpenAuthorSpace: onOpenAuthorSpace,
                 onViewDialog: offersDialog && reply.isReplyInDialog
-                    ? { [weak self] in self?.onShowDialog?(reply) }
+                    ? { [weak self] in
+                        self?.dialogOriginID = reply.id
+                        self?.onShowDialog?(reply)
+                    }
                     : nil,
                 actions: rowActions
             )
@@ -245,43 +270,51 @@ final class NativePlaybackCommentRepliesPanelView: NSView {
         backButton.isHidden = dialog == nil
         collapseButton.isHidden = !expanded
         expandButton.isHidden = expanded
-        retryButton.isHidden = true
+        let footer =
+            expanded
+            ? replyState.map {
+                NativePlaybackCommentsItemMeasurement.replyFooterLayout(
+                    for: $0,
+                    replyCount: details.replyCount
+                )
+            }
+            : nil
+        // 按最终状态更新，仍然可操作的按钮保留现有焦点。
+        pager.isHidden = footer?.pager == nil
+        loadMoreButton.isHidden = footer?.loadMore == nil
+        if case .failed(let error)? = footer?.kind {
+            retryButton.isHidden = !error.isRetryable || footer?.status == nil
+        } else {
+            retryButton.isHidden = true
+        }
         statusLabel.isHidden = true
-        loadingSpinner.setSpinning(false)
-        pager.isHidden = true
-        loadMoreButton.isHidden = true
-        if expanded, let replyState {
-            let total = replyState.totalCount
+        loadingSpinner.setSpinning(footer?.kind == .loading && footer?.status != nil)
+        if let footer, let replyState {
+            let pageCount = NativePlaybackCommentReplyPager.pageCount(
+                for: replyState,
+                replyCount: details.replyCount
+            )
+            let count = CommentPresentationFormatting.compactCount(
+                replyState.totalCount > 0 ? replyState.totalCount : details.replyCount
+            )
+            let hasArrivedAtPage =
+                replyState.pageNumber > 1 || replyState.totalCount > 0
+                || replyState.isEnd || !replyState.replies.isEmpty || footer.kind == .emptyPage
             headerLabel.stringValue =
-                CommentsUIStrings.localized(
-                    "共 \(CommentPresentationFormatting.compactCount(total > 0 ? total : details.replyCount)) 条回复"
-                )
-            switch NativePlaybackCommentRepliesFooter(replyState) {
-            case .loading:
-                loadingSpinner.setSpinning(true)
-            case .emptyDialog:
-                statusLabel.stringValue = CommentsUIStrings.localized(
-                    "这串对话暂时没有可显示的回复"
-                )
+                pageCount > 1 && hasArrivedAtPage
+                ? CommentsUIStrings.localized("第 \(replyState.pageNumber) 页 · 共 \(count) 条回复")
+                : CommentsUIStrings.localized("共 \(count) 条回复")
+            headerLabel.toolTip = headerLabel.stringValue
+
+            if footer.status != nil, let text = statusText(for: footer.kind, state: replyState) {
+                statusLabel.stringValue = text
+                statusLabel.toolTip = text
                 statusLabel.isHidden = false
-            case .failed(let error):
-                statusLabel.stringValue =
-                    error.isRetryable
-                    ? CommentsUIStrings.localized("回复加载失败") : error.nonRetryableDescription
-                statusLabel.isHidden = false
-                retryButton.isHidden = !error.isRetryable
-            case .loadMoreDialog:
-                loadMoreButton.isHidden = false
-            case .none:
-                break
-            case .pager:
-                pager.isHidden = false
+            }
+            if footer.pager != nil {
                 pager.configure(
                     currentPage: replyState.pageNumber,
-                    pageCount: NativePlaybackCommentReplyPager.pageCount(
-                        for: replyState,
-                        replyCount: details.replyCount
-                    ),
+                    pageCount: pageCount,
                     onShowPage: { [weak self] in self?.onShowPage?($0) }
                 )
             }
@@ -297,14 +330,84 @@ final class NativePlaybackCommentRepliesPanelView: NSView {
                 )
             }
         }
+        updateKeyboardFocus(
+            previous: previousFocus,
+            pageDirection: previousPageDirection,
+            expanded: expanded,
+            isInDialog: dialog != nil,
+            opensFocusedDialog: !wasInDialog && opensFocusedDialog
+        )
+        if wasInDialog, dialog == nil { dialogOriginID = nil }
         needsLayout = true
         needsDisplay = true
+    }
+
+    private func statusText(
+        for footer: NativePlaybackCommentRepliesFooter,
+        state: PlaybackCommentReplyState
+    ) -> String? {
+        let page = state.requestedPageNumber ?? state.pageNumber
+        switch footer {
+        case .loading:
+            return state.dialog == nil
+                ? CommentsUIStrings.localized("正在加载第 \(page) 页…")
+                : CommentsUIStrings.localized("回复加载中…")
+        case .failed(let error):
+            if state.dialog != nil {
+                return error.isRetryable
+                    ? CommentsUIStrings.localized("回复加载失败") : error.nonRetryableDescription
+            }
+            return error.isRetryable
+                ? CommentsUIStrings.localized("第 \(page) 页加载失败")
+                : CommentsUIStrings.localized("第 \(page) 页 · \(error.nonRetryableDescription)")
+        case .emptyPage:
+            return CommentsUIStrings.localized("这一页没有可显示的回复")
+        case .emptyDialog:
+            return CommentsUIStrings.localized("这串对话暂时没有可显示的回复")
+        case .pager, .loadMoreDialog, .none:
+            return nil
+        }
+    }
+
+    private func updateKeyboardFocus(
+        previous: NSView?,
+        pageDirection: NativePlaybackCommentReplyPager.Direction?,
+        expanded: Bool,
+        isInDialog: Bool,
+        opensFocusedDialog: Bool
+    ) {
+        guard let window, let previous else {
+            suspendedPageDirection = nil
+            return
+        }
+        if !expanded {
+            suspendedPageDirection = nil
+            if previous === collapseButton || previous === backButton || pageDirection != nil {
+                window.makeFirstResponder(expandButton)
+            }
+        } else if isInDialog {
+            suspendedPageDirection = nil
+            if opensFocusedDialog { window.makeFirstResponder(backButton) }
+        } else if previous === backButton {
+            let origin = replyRows.first { $0.commentForLayout?.id == dialogOriginID }
+            window.makeFirstResponder(origin?.dialogFocusControl ?? collapseButton)
+        } else if previous === expandButton {
+            window.makeFirstResponder(collapseButton)
+        } else if pager.isHidden, let pageDirection {
+            suspendedPageDirection = pageDirection
+            window.makeFirstResponder(collapseButton)
+        } else if previous !== collapseButton {
+            suspendedPageDirection = nil
+        } else if let suspendedPageDirection, !pager.isHidden {
+            self.suspendedPageDirection = nil
+            pager.focusArrow(in: suspendedPageDirection)
+        }
     }
 
     override func layout() {
         super.layout()
         guard let thread,
-            case .available = thread.root.payload
+            case .available(let details) = thread.root.payload
         else { return }
         let padding = NativePlaybackCommentsItemMeasurement.replyPanelPadding
         let width = max(60, bounds.width - padding * 2)
@@ -340,54 +443,28 @@ final class NativePlaybackCommentRepliesPanelView: NSView {
         }
         if !replyRows.isEmpty { y -= NativePlaybackCommentsItemMeasurement.replyRowSpacing }
         if expanded, let replyState {
-            switch NativePlaybackCommentRepliesFooter(replyState) {
-            case .loading:
-                loadingSpinner.frame = loadingSpinner.centeredFrame(
-                    in: NSRect(
-                        x: padding,
-                        y: y,
-                        width: width,
-                        height: NativePlaybackCommentsItemMeasurement.replyStatusHeight
-                    )
-                )
-            case .emptyDialog:
-                statusLabel.frame = NSRect(
+            let footer = NativePlaybackCommentsItemMeasurement.replyFooterLayout(
+                for: replyState,
+                replyCount: details.replyCount
+            )
+            func footerFrame(_ range: Range<CGFloat>) -> NSRect {
+                NSRect(
                     x: padding,
-                    y: y,
+                    y: y + range.lowerBound,
                     width: width,
-                    height: NativePlaybackCommentsItemMeasurement.replyStatusHeight
+                    height: range.upperBound - range.lowerBound
                 )
-            case .failed:
-                statusLabel.frame = NSRect(
-                    x: padding,
-                    y: y + 5,
-                    width: max(1, width - 72),
-                    height: 22
-                )
-                retryButton.frame = NSRect(
-                    x: max(padding, bounds.width - padding - 64),
-                    y: y + 1,
-                    width: 64,
-                    height: 28
-                )
-            case .pager:
-                if !replyRows.isEmpty { y += NativePlaybackCommentsItemMeasurement.replyFooterGap }
-                pager.frame = NSRect(
-                    x: padding,
-                    y: y,
-                    width: width,
-                    height: NativePlaybackCommentsItemMeasurement.replyPagerHeight
-                )
-            case .loadMoreDialog:
-                if !replyRows.isEmpty { y += NativePlaybackCommentsItemMeasurement.replyFooterGap }
-                loadMoreButton.frame = NSRect(
-                    x: padding,
-                    y: y,
-                    width: min(width, fittingWidth(of: loadMoreButton)),
-                    height: NativePlaybackCommentsItemMeasurement.dialogLoadMoreHeight
-                )
-            case .none:
-                break
+            }
+            if let status = footer.status {
+                layoutStatus(in: footerFrame(status))
+            }
+            if let pagerRange = footer.pager {
+                pager.frame = footerFrame(pagerRange)
+            }
+            if let loadMore = footer.loadMore {
+                var frame = footerFrame(loadMore)
+                frame.size.width = min(width, fittingWidth(of: loadMoreButton))
+                loadMoreButton.frame = frame
             }
         } else {
             if expandButton.isHidden {
@@ -402,6 +479,35 @@ final class NativePlaybackCommentRepliesPanelView: NSView {
                 )
             }
         }
+    }
+
+    private func layoutStatus(in rect: NSRect) {
+        var textRect = rect
+        if !loadingSpinner.isHidden {
+            var spinnerRect = rect
+            spinnerRect.size.width = loadingSpinner.intrinsicContentSize.width
+            loadingSpinner.frame = loadingSpinner.centeredFrame(in: spinnerRect)
+            textRect.origin.x = loadingSpinner.frame.maxX + Self.statusAccessorySpacing
+            textRect.size.width = max(1, rect.maxX - textRect.minX)
+        } else if !retryButton.isHidden {
+            let buttonWidth = min(rect.width, fittingWidth(of: retryButton))
+            let buttonHeight = min(rect.height, Self.retryButtonHeight)
+            retryButton.frame = NSRect(
+                x: rect.maxX - buttonWidth,
+                y: floor(rect.midY - buttonHeight / 2),
+                width: buttonWidth,
+                height: buttonHeight
+            )
+            textRect.size.width = max(
+                1,
+                retryButton.frame.minX - Self.statusAccessorySpacing - rect.minX
+            )
+        }
+        statusLabel.preferredMaxLayoutWidth = textRect.width
+        let fittedHeight = statusLabel.cell?.cellSize(forBounds: textRect).height ?? rect.height
+        textRect.size.height = min(rect.height, ceil(fittedHeight))
+        textRect.origin.y = floor(rect.midY - textRect.height / 2)
+        statusLabel.frame = textRect
     }
 
     /// 按钮按当前标题的固有宽度（向上取整），标题与上次相同时沿用记下的值。
@@ -423,6 +529,8 @@ final class NativePlaybackCommentRepliesPanelView: NSView {
         // 复用后的下一次配置按首次显示处理，不淡入。
         shownRootID = nil
         shownReplyIDs = []
+        dialogOriginID = nil
+        suspendedPageDirection = nil
         thread = nil
         replyState = nil
         textRenderer = nil
@@ -437,6 +545,8 @@ final class NativePlaybackCommentRepliesPanelView: NSView {
         onCloseDialog = nil
         headerLabel.stringValue = ""
         statusLabel.stringValue = ""
+        headerLabel.toolTip = nil
+        statusLabel.toolTip = nil
         loadingSpinner.setSpinning(false)
     }
 

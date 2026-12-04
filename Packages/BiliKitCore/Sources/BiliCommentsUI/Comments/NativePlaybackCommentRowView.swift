@@ -121,6 +121,9 @@ final class NativePlaybackCommentRowView: NSView {
     /// 元信息一行的字体：比正文小两号，时间、属地与各个操作共用。
     private static var footerFont: NSFont { .preferredFont(forTextStyle: .callout) }
 
+    /// 对话返回原楼中楼时，面板把键盘焦点交回发起对话的那一行。
+    var dialogFocusControl: NSView? { dialogButton.isHidden ? nil : dialogButton }
+
     /// 各个操作的固定内容与点按回调；回调读当时的评论与动作，复用行时不必重设。
     private func configureActionCallbacks() {
         replyButton.configure(symbolName: nil, title: CommentsUIStrings.localized("回复"))

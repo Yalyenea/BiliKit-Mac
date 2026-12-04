@@ -137,6 +137,16 @@ extension BiliAPIClient {
         else {
             throw BiliAPIError.invalidRequest
         }
+        let pgc = report.target.pgc
+        let referer: String
+        if let pgc {
+            guard let pageURL = ProgramReference.episode(pgc.episodeID).webPageURL else {
+                throw BiliAPIError.invalidRequest
+            }
+            referer = pageURL.absoluteString
+        } else {
+            referer = try Self.videoReferer(report.target.identity.bvid)
+        }
         let playedTime = report.completed ? -1 : report.positionSeconds
         var signedFacts = [
             "w_start_ts": String(report.sessionStartTimestamp),
@@ -162,13 +172,12 @@ extension BiliAPIClient {
             path: "/x/click-interface/web/heartbeat",
             percentEncodedQuery: query
         )
-        let referer = try Self.videoReferer(report.target.identity.bvid)
         var bodyFields: [(String, String)] = [
             ("start_ts", String(report.sessionStartTimestamp)),
             ("aid", String(report.target.aid)),
             ("cid", String(report.target.identity.cid)),
-            ("type", "3"),
-            ("sub_type", "0"),
+            ("type", pgc == nil ? "3" : "4"),
+            ("sub_type", String(pgc?.seasonType ?? 0)),
             ("dt", "2"),
             ("play_type", String(report.event.rawValue)),
             ("realtime", String(report.elapsedSeconds)),
@@ -176,6 +185,13 @@ extension BiliAPIClient {
             ("real_played_time", String(report.playedSeconds)),
             ("refer_url", referer)
         ]
+        if let pgc {
+            // 网页播放器把剧集身份只放在表单，WBI 仍签同一组进度字段。
+            bodyFields.append(contentsOf: [
+                ("sid", String(pgc.seasonID)),
+                ("epid", String(pgc.episodeID))
+            ])
+        }
         if let duration = report.durationSeconds {
             bodyFields.append(("video_duration", String(duration)))
         }

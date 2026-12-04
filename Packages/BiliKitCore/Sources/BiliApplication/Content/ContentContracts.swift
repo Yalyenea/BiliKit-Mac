@@ -65,7 +65,7 @@ public protocol FeedRepository: Sendable {
         after continuation: RecommendationContinuation?
     ) async throws -> RecommendationPage
     func popular(page: Int, pageSize: Int) async throws -> PopularPage
-    /// 搜索的一页，四个分类都经这里；条目按条件的分类区分（`SearchResultPage.Results`）。
+    /// 搜索的一页；条目按条件的分类区分（`SearchResultPage.Results`）。
     func search(request: SearchRequest) async throws -> SearchResultPage
 }
 

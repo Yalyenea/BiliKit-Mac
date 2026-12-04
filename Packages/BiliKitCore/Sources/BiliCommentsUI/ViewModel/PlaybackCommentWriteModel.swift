@@ -41,7 +41,11 @@ public final class PlaybackCommentWriteModel {
         public let authorMid: Int64?
     }
 
-    public var draft = ""
+    public var draft = "" {
+        didSet {
+            if draft != oldValue, phase == .failed(.invalidText) { phase = .editing }
+        }
+    }
     public private(set) var phase = Phase.editing
     public private(set) var replyContext: ReplyContext?
     /// 输入卡片是否展开；收起时只剩一枚浮动按钮。
@@ -93,6 +97,16 @@ public final class PlaybackCommentWriteModel {
     /// （`CommentPostText`）按同一段文字计；输入卡片的字数显示用它。
     public var messageLength: Int {
         (messagePrefix + draft.trimmingCharacters(in: .whitespacesAndNewlines)).count
+    }
+
+    /// 发出内容不合规时的原因，包含楼中楼的回复前缀。
+    package var draftIssue: CommentPostText.ValidationIssue? {
+        if case .failure(let issue) = validatedMessage { return issue }
+        return nil
+    }
+
+    private var validatedMessage: Result<String, CommentPostText.ValidationIssue> {
+        CommentPostText.validate(draft, prefix: messagePrefix)
     }
 
     /// 回复的是楼中楼里的回复（不是根评论本身）时的回复对象：只有这时正文要加前缀并关联被回复者。
@@ -180,13 +194,12 @@ public final class PlaybackCommentWriteModel {
             return
         }
         let reply = subReplyContext
-        let prefix = messagePrefix
         let mentions: [String: Int64] =
             reply.flatMap { reply in reply.authorMid.map { [reply.authorName: $0] } } ?? [:]
         guard let subject = comments.subject,
-            CommentPostText.normalized(draft) != nil,
+            case .success(let message) = validatedMessage,
             let request = CommentWriteUseCase.request(
-                message: prefix + draft,
+                message: message,
                 subject: subject,
                 replyTarget: activeReplyContext?.target,
                 mentions: mentions,

@@ -8,6 +8,8 @@ import Foundation
 public struct AppliedVideoSearchFilters: Hashable, Sendable {
     var order: VideoSearchOrder = .relevance
     var duration: VideoDurationFilter = .all
+    /// 已解析的日期范围不保留「最近一周」等语义；同一份快照保留选择供结果区显示。
+    var publication: VideoPublicationFilter = .all
     var publicationRange: VideoPublicationTimeRange?
 
     func criteria(query: String) -> VideoSearchCriteria {
@@ -47,6 +49,7 @@ public struct SearchFilterSelection: Hashable, Sendable {
         AppliedVideoSearchFilters(
             order: order,
             duration: duration,
+            publication: publication,
             publicationRange: try VideoPublicationRangeResolver.resolve(
                 filter: publication,
                 customStart: customStart,

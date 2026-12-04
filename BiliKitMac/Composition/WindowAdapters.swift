@@ -23,7 +23,9 @@ import SwiftUI
 @MainActor
 struct WindowAdapters {
     let feedRepository: any FeedRepository
+    let programCatalogRepository: any ProgramCatalogRepository
     let videoRepository: any VideoRepository
+    let programRepository: any ProgramRepository
     let relatedVideoRepository: any RelatedVideoRepository
     let chapterRepository: any VideoChapterRepository
     let onlineViewerRepository: any VideoOnlineViewerRepository
@@ -157,7 +159,9 @@ extension WindowAdapters {
         )
         return WindowAdapters(
             feedRepository: contentRepository,
+            programCatalogRepository: BiliProgramCatalogRepository(client: api),
             videoRepository: contentRepository,
+            programRepository: BiliProgramRepository(client: api),
             relatedVideoRepository: contentRepository,
             chapterRepository: contentRepository,
             onlineViewerRepository: contentRepository,
@@ -245,7 +249,8 @@ extension WindowAdapters {
                             observeTimeline: playerEngine.observeTimeline,
                             currentTimeline: { playerEngine.currentTimelineSnapshot },
                             store: endBehavior,
-                            continuePlayback: playerWindow.continuePlayback
+                            continuePlayback: playerWindow.continuePlayback,
+                            continueProgram: playerWindow.continueProgram
                         ),
                         chapterAnnouncements: chapterModel.observeAnnouncements,
                         timelineUpdates: {
@@ -294,6 +299,7 @@ struct PlayerWindowContext {
     /// 返回是否发出（`AccountWriteCoordinator.addToWatchLater`）。
     let addToWatchLater: @MainActor (_ bvid: String) -> Bool
     let continuePlayback: @MainActor (_ bvid: String, _ preferredCID: Int64?) -> Void
+    let continueProgram: @MainActor (ProgramReference) -> Void
     let playerHost: PlayerHostOwner
 }
 

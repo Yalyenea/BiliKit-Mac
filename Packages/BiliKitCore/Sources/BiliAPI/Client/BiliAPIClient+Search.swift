@@ -3,9 +3,9 @@ import BiliModels
 import Foundation
 
 extension BiliAPIClient {
-    /// 搜索的一页，四个分类都经这里：综合走 `search/all/v2`，视频、专栏与用户走 `search/type`。
+    /// 搜索的一页，综合走 `search/all/v2`，视频、番剧影视、专栏与用户走 `search/type`。
     ///
-    /// 都签 WBI、按账户读取，本地无凭据时匿名请求同一 endpoint（实测四个分类匿名都可用）；缺 `buvid3` 会触发风控，网页端
+    /// 都签 WBI、按账户读取，本地无凭据时匿名请求同一 endpoint；缺 `buvid3` 会触发风控，网页端
     /// 读取的设备 Cookie 由请求管线在授权后附加。综合只发查询词与页码：它不认排序与发布日期（见 `SearchCriteria`）。
     public func search(request: SearchRequest) async throws -> SearchResultPage {
         guard request.criteria.isValid, request.page > 0 else {
@@ -38,6 +38,17 @@ extension BiliAPIClient {
                 parameters: ["keyword": query, "page": page]
             )
             return try payload.model()
+        case .program(let query, let scope):
+            let payload: SearchTypePayload<SearchProgramPayload> = try await signedSearch(
+                path: BiliAccountReadPath.typeSearch,
+                parameters: [
+                    "search_type": scope.apiValue,
+                    "keyword": query,
+                    "page": page,
+                    "page_size": pageSize
+                ]
+            )
+            return try payload.model { .programs($0.compactMap { $0.model() }) }
         case .article(let query, let order):
             let payload: SearchTypePayload<SearchArticlePayload> = try await signedSearch(
                 path: BiliAccountReadPath.typeSearch,
@@ -85,6 +96,16 @@ extension BiliAPIClient {
                 ).payload
             }
         )
+    }
+}
+
+extension ProgramSearchScope {
+    /// 番剧与影视走搜索的独立索引；翻页与切换范围时保留同一查询词。
+    fileprivate var apiValue: String {
+        switch self {
+        case .animation: "media_bangumi"
+        case .filmAndTelevision: "media_ft"
+        }
     }
 }
 

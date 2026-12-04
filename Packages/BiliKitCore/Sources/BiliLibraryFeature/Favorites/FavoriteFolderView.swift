@@ -15,6 +15,8 @@ public struct FavoriteFolderView: View {
     private let accountState: AccountPresentationState
     private let gridHost: NativeVideoGridHostContext
     private let onSelect: (String) -> Void
+    /// 由 App 打开番剧或影视；收藏夹条目没有观看位置。
+    private let onOpenProgram: LibraryProgramOpening
     private let onPresentAuthentication: () -> Void
     private let toolbarControls: AnyView
 
@@ -23,6 +25,7 @@ public struct FavoriteFolderView: View {
         accountState: AccountPresentationState,
         gridHost: NativeVideoGridHostContext,
         onSelect: @escaping (String) -> Void,
+        onOpenProgram: @escaping LibraryProgramOpening,
         onPresentAuthentication: @escaping () -> Void,
         toolbarControls: AnyView
     ) {
@@ -30,6 +33,7 @@ public struct FavoriteFolderView: View {
         self.accountState = accountState
         self.gridHost = gridHost
         self.onSelect = onSelect
+        self.onOpenProgram = onOpenProgram
         self.onPresentAuthentication = onPresentAuthentication
         self.toolbarControls = toolbarControls
     }
@@ -47,11 +51,16 @@ public struct FavoriteFolderView: View {
             isBusy: { model.isBusy },
             refresh: model.reload,
             content: {
-                FavoriteFolderContentView(model: model, gridHost: gridHost, onSelect: onSelect)
-                    .task(id: model.selectedFolderID) {
-                        model.activate()
-                        await model.waitForCurrentTask()
-                    }
+                FavoriteFolderContentView(
+                    model: model,
+                    gridHost: gridHost,
+                    onSelect: onSelect,
+                    onOpenProgram: onOpenProgram
+                )
+                .task(id: model.selectedFolderID) {
+                    model.activate()
+                    await model.waitForCurrentTask()
+                }
             }
         )
     }

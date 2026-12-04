@@ -15,6 +15,11 @@ import SwiftUI
 /// 底部账号行的头像经窗口图片管线加载（`AccountAvatarImage`），不拥有管线。「动态」行尾是新动态数的系统角标，数值与读取归
 /// `DynamicUnreadPolling`；侧栏出现与账户范围变化时让它对齐一次。
 struct AppNavigationSidebar: View {
+    private static let accountAvatarSize: CGFloat = 28
+    private static let accountSpacing: CGFloat = 10
+    private static let accountHorizontalInset: CGFloat = 16
+    private static let accountVerticalInset: CGFloat = 10
+
     let sections: [AppSourceSection]
     @Binding var selection: AppSidebarSelection
     let favoriteFolderList: FavoriteFolderListModel
@@ -120,7 +125,10 @@ struct AppNavigationSidebar: View {
     }
 
     private var accountBar: some View {
-        accountButton
+        accountButton.overlay(alignment: .top) {
+            Divider()
+                .padding(.horizontal, Self.accountHorizontalInset)
+        }
     }
 
     private var selectionBinding: Binding<AppSidebarSelection?> {
@@ -135,28 +143,36 @@ struct AppNavigationSidebar: View {
 
     private var accountButton: some View {
         Button(action: onPresentAuthentication) {
-            HStack(spacing: 12) {
+            HStack(spacing: Self.accountSpacing) {
                 accountAvatar
 
                 Text(accountTitle)
+                    .font(.body.weight(.medium))
                     .lineLimit(1)
                     .truncationMode(.tail)
 
                 Spacer(minLength: 0)
+
+                Image(systemName: "chevron.forward")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
             }
+            .padding(.horizontal, Self.accountHorizontalInset)
+            .padding(.vertical, Self.accountVerticalInset)
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
         .accessibilityHint(accountAccessibilityHint)
     }
 
     private var accountTitle: String {
         switch accountState {
-        case .resolving, .unavailable:
+        case .resolving:
             AppStrings.localized("账号")
+        case .unavailable:
+            AppStrings.localized("检查登录状态")
         case .signedOut:
             AppStrings.localized("登录")
         case .signedIn:
@@ -189,7 +205,7 @@ struct AppNavigationSidebar: View {
                 fallbackAvatar
             }
         }
-        .frame(width: 32, height: 32)
+        .frame(width: Self.accountAvatarSize, height: Self.accountAvatarSize)
         .clipShape(Circle())
         .accessibilityHidden(true)
     }

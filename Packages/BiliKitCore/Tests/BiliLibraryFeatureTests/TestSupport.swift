@@ -180,7 +180,8 @@ actor HistoryRepositoryStub: WatchHistoryRepository {
 
 func laterItem(
     _ bvid: String,
-    unavailability: LibraryItemUnavailability? = nil
+    unavailability: LibraryItemUnavailability? = nil,
+    program: LibraryProgram? = nil
 ) -> WatchLaterItem {
     WatchLaterItem(
         bvid: bvid,
@@ -190,7 +191,8 @@ func laterItem(
         durationSeconds: 100,
         progress: .notStarted,
         addedAt: Date(timeIntervalSince1970: 1_700_000_000),
-        unavailability: unavailability
+        unavailability: unavailability,
+        program: program
     )
 }
 

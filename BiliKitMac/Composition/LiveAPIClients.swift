@@ -20,6 +20,8 @@ enum LiveAPIClients {
 
     static let mainAccountReadAllowedPaths: Set<String> = [
         BiliAccountReadPath.playURL,
+        BiliAccountReadPath.programSeason,
+        BiliAccountReadPath.programPlayURL,
         BiliAccountReadPath.playerInfo,
         BiliAccountReadPath.danmakuSegment,
         BiliAccountReadPath.danmakuView,

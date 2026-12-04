@@ -12,6 +12,8 @@
 // PRODUCT_NAME 同时决定模块名与 .app 路径，所以不按渠道改。
 
 BILIKIT_CHANNEL = Dev
+// 仅本地 ad-hoc 构建显式选择传统钥匙串。发布构建沿用 Data Protection Keychain。
+BILIKIT_LOCAL_DEVELOPMENT_KEYCHAIN = NO
 
 BILIKIT_BUNDLE_ID_Production = com.shiinayane.BiliKit
 BILIKIT_DISPLAY_NAME_Production = BiliKit

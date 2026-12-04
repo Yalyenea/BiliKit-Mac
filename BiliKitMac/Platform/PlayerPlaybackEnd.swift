@@ -55,7 +55,8 @@ struct PlayerPlaybackEndActions {
         observeTimeline: @escaping Observing,
         currentTimeline: @escaping @MainActor () -> PlaybackTimelineSnapshot,
         store: PlaybackEndBehaviorStore,
-        continuePlayback: @escaping @MainActor (_ bvid: String, _ preferredCID: Int64?) -> Void
+        continuePlayback: @escaping @MainActor (_ bvid: String, _ preferredCID: Int64?) -> Void,
+        continueProgram: @escaping @MainActor (ProgramReference) -> Void
     ) -> Self {
         Self(
             observeTimeline: observeTimeline,
@@ -76,6 +77,7 @@ struct PlayerPlaybackEndActions {
                         endedAt: snapshot,
                         videoModel: videoModel,
                         continuePlayback: continuePlayback,
+                        continueProgram: continueProgram,
                         presentLater: presentLater
                     )
                 case .nextUnavailable:
@@ -96,11 +98,14 @@ private func advanceAfterEnd(
     endedAt snapshot: PlaybackTimelineSnapshot,
     videoModel: VideoViewModel,
     continuePlayback: @escaping @MainActor (_ bvid: String, _ preferredCID: Int64?) -> Void,
+    continueProgram: @escaping @MainActor (ProgramReference) -> Void,
     presentLater: @escaping @MainActor (PlayerActionFeedback) -> Void
 ) -> PlayerActionFeedback {
     switch advance {
     case .page(let bvid, let page):
         continuePlayback(bvid, page.cid)
+    case .program(let episode):
+        continueProgram(.episode(episode.id))
     case .episode(let episode):
         var isSelecting = true
         var failedWhileSelecting = false

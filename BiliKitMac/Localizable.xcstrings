@@ -1,6 +1,62 @@
 {
   "sourceLanguage" : "zh-Hans",
   "strings" : {
+    "%lld/%lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld/%lld"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld/%lld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld/%lld"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld/%lld"
+          }
+        }
+      }
+    },
+    "不可用" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unavailable"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "利用不可"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不可用"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法使用"
+          }
+        }
+      }
+    },
     "实际大小" : {
       "localizations" : {
         "en" : {
@@ -25,6 +81,34 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "實際大小"
+          }
+        }
+      }
+    },
+    "成功样本" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Successful samples"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "成功したサンプル"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "成功样本"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "成功樣本"
           }
         }
       }
@@ -109,6 +193,146 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "搜尋觀看記錄"
+          }
+        }
+      }
+    },
+    "最低 %@ · 中位 %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lowest %@ · Median %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最低 %@ · 中央値 %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最低 %@ · 中位 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最低 %@ · 中位數 %@"
+          }
+        }
+      }
+    },
+    "样本明细" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sample details"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サンプルの詳細"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "样本明细"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "樣本明細"
+          }
+        }
+      }
+    },
+    "每个样本取最慢片段的吞吐。综合吞吐是成功样本吞吐的调和平均值。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Each sample uses its slowest segment’s throughput. Overall throughput is the harmonic mean of the successful samples."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "各サンプルには最も遅い区間のスループットを使います。総合スループットは、成功したサンプルの調和平均です。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每个样本取最慢片段的吞吐。综合吞吐是成功样本吞吐的调和平均值。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每個樣本取最慢區段的吞吐量。綜合吞吐量是成功樣本吞吐量的調和平均值。"
+          }
+        }
+      }
+    },
+    "线路" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Route"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回線"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "线路"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "線路"
+          }
+        }
+      }
+    },
+    "综合吞吐" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Overall throughput"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "総合スループット"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "综合吞吐"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "綜合吞吐量"
           }
         }
       }
@@ -1009,34 +1233,6 @@
         }
       }
     },
-    "不可用 · 0/%lld 个样本成功" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Unavailable · 0/%lld samples succeeded"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "利用不可 · 0/%lld件のサンプルが成功"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "不可用 · 0/%lld 个样本成功"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "無法使用 · 0/%lld 個樣本成功"
-          }
-        }
-      }
-    },
     "不同样本" : {
       "localizations" : {
         "en" : {
@@ -1793,58 +1989,58 @@
         }
       }
     },
-    "最多约 %llu MiB；每个样本对 1 条原始 Akamai 与 %lld 条实验 bilivideo 线路逐条串行测试。" : {
+    "流量上限约 %llu MiB" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Up to about %llu MiB. Each sample tests one original Akamai route and %lld experimental bilivideo routes sequentially."
+            "value" : "Up to about %llu MiB of data"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "最大約%llu MiB。各サンプルについて、元のAkamaiルート1本と実験的なbilivideoルート%lld本を順番にテストします。"
+            "value" : "通信量は最大約 %llu MiB"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "最多约 %llu MiB；每个样本对 1 条原始 Akamai 与 %lld 条实验 bilivideo 线路逐条串行测试。"
+            "value" : "流量上限约 %llu MiB"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "最多約 %llu MiB；每個樣本會依序測試 1 條原始 Akamai 與 %lld 條實驗性 bilivideo 線路。"
+            "value" : "流量上限約 %llu MiB"
           }
         }
       }
     },
-    "最慢片段吞吐 %@ · %lld/%lld 个样本成功" : {
+    "每个样本依次测试 1 条原始 Akamai 与 %lld 条实验 bilivideo 线路。" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Slowest segment throughput %@ · %lld/%lld samples succeeded"
+            "value" : "Each sample tests one original Akamai route and %lld experimental bilivideo routes in order."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "最も遅い区間のスループット %@ · %lld/%lld件のサンプルが成功"
+            "value" : "各サンプルについて、元のAkamaiルート1本と実験的なbilivideoルート%lld本を順番にテストします。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "最慢片段吞吐 %@ · %lld/%lld 个样本成功"
+            "value" : "每个样本依次测试 1 条原始 Akamai 与 %lld 条实验 bilivideo 线路。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "最慢片段吞吐量 %@ · %lld/%lld 個樣本成功"
+            "value" : "每個樣本會依序測試 1 條原始 Akamai 與 %lld 條實驗性 bilivideo 線路。"
           }
         }
       }
@@ -2265,6 +2461,34 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "字幕已開啟，%@"
+          }
+        }
+      }
+    },
+    "字幕暂不可用" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Subtitles temporarily unavailable"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "字幕は現在利用できません"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "字幕暂不可用"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "字幕暫時無法使用"
           }
         }
       }
@@ -3305,6 +3529,34 @@
         }
       }
     },
+    "检查登录状态" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check Sign-In"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ログイン状態を確認"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "检查登录状态"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "檢查登入狀態"
+          }
+        }
+      }
+    },
     "正在检查本机登录状态" : {
       "localizations" : {
         "en" : {
@@ -3469,6 +3721,34 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "測速需要登入。Cookie 只會用於 api.bilibili.com 的測速樣本詳細資料與 playurl 要求，不會傳送至媒體線路。結果只存在於目前的設定視窗，不會儲存、推薦線路或變更手動選擇。"
+          }
+        }
+      }
+    },
+    "番剧影视" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shows & Movies"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アニメ・映像作品"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "番剧影视"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "番劇影視"
           }
         }
       }
@@ -3725,30 +4005,142 @@
         }
       }
     },
-    "线路测速参考" : {
+    "播放（设置标签）" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Route speed reference"
+            "value" : "Playback"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ルート速度テスト"
+            "value" : "再生"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "线路测速参考"
+            "value" : "播放"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "線路測速參考"
+            "value" : "播放"
+          }
+        }
+      }
+    },
+    "线路测速" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Route Speed Test"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回線速度テスト"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "线路测速"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "線路測速"
+          }
+        }
+      }
+    },
+    "测速结果" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Speed test results"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "速度テストの結果"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "测速结果"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "測速結果"
+          }
+        }
+      }
+    },
+    "上次测速结果" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Previous speed test results"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "前回の速度テスト結果"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上次测速结果"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上次測速結果"
+          }
+        }
+      }
+    },
+    "这些设置仅影响之后开始的播放。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "These settings apply only to new playback."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "これらの設定は次に開始する再生にのみ適用されます。"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这些设置仅影响之后开始的播放。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這些設定只會影響之後開始的播放。"
           }
         }
       }
@@ -3805,34 +4197,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "結束日期不得晚於今天"
-          }
-        }
-      }
-    },
-    "综合 %@ · 最低 %@ · 中位 %@ · %lld/%lld 个样本成功" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Overall %@ · minimum %@ · median %@ · %lld/%lld samples succeeded"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "総合 %@ · 最低 %@ · 中央値 %@ · %lld/%lld件のサンプルが成功"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "综合 %@ · 最低 %@ · 中位 %@ · %lld/%lld 个样本成功"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "綜合 %@ · 最低 %@ · 中位數 %@ · %lld/%lld 個樣本成功"
           }
         }
       }
@@ -4285,30 +4649,30 @@
         }
       }
     },
-    "默认使用 B 站服务端顺序。改选只影响之后新开始的播放，当前播放不会切源或重建。" : {
+    "默认使用 B 站服务端顺序。" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Uses Bilibili’s server order by default. Changes apply only to new playback; current playback is not switched or rebuilt."
+            "value" : "Uses Bilibili’s server order by default."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "デフォルトではBilibiliサーバーの順序を使用します。変更は次に開始する再生にのみ適用され、現在の再生ソースの切り替えや再構築は行いません。"
+            "value" : "デフォルトではBilibiliサーバーの順序を使用します。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "默认使用 B 站服务端顺序。改选只影响之后新开始的播放，当前播放不会切源或重建。"
+            "value" : "默认使用 B 站服务端顺序。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "預設使用 Bilibili 服務端順序。變更只會影響之後新開始的播放，目前的播放不會切換來源或重建。"
+            "value" : "預設使用 Bilibili 服務端順序。"
           }
         }
       }
@@ -4817,30 +5181,30 @@
         }
       }
     },
-    "窗口所在的屏幕能显示 HDR 时，有 HDR 真彩或杜比视界的视频以 HDR 播放。低电量模式或使用蜂窝数据、个人热点等受限网络时不使用 HDR。改动只影响之后新开始的播放。" : {
+    "窗口所在的屏幕能显示 HDR 时，有 HDR 真彩或杜比视界的视频以 HDR 播放。低电量模式或使用蜂窝数据、个人热点等受限网络时不使用 HDR。" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "When the display showing the window supports HDR, videos available in HDR or Dolby Vision play in HDR. HDR isn’t used in Low Power Mode or on cellular, Personal Hotspot, and other limited networks. Changes apply only to new playback."
+            "value" : "When the display showing the window supports HDR, videos available in HDR or Dolby Vision play in HDR. HDR isn’t used in Low Power Mode or on cellular, Personal Hotspot, and other limited networks."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ウインドウのあるディスプレイが HDR に対応している場合、HDR またはドルビービジョンに対応した動画を HDR で再生します。低電力モードのとき、またはモバイルデータ通信やインターネット共有などの制限のあるネットワークでは HDR を使いません。変更は次に開始する再生にのみ適用されます。"
+            "value" : "ウインドウのあるディスプレイが HDR に対応している場合、HDR またはドルビービジョンに対応した動画を HDR で再生します。低電力モードのとき、またはモバイルデータ通信やインターネット共有などの制限のあるネットワークでは HDR を使いません。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "窗口所在的屏幕能显示 HDR 时，有 HDR 真彩或杜比视界的视频以 HDR 播放。低电量模式或使用蜂窝数据、个人热点等受限网络时不使用 HDR。改动只影响之后新开始的播放。"
+            "value" : "窗口所在的屏幕能显示 HDR 时，有 HDR 真彩或杜比视界的视频以 HDR 播放。低电量模式或使用蜂窝数据、个人热点等受限网络时不使用 HDR。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "視窗所在的螢幕能顯示 HDR 時，有 HDR 真彩或杜比視界的影片會以 HDR 播放。低耗電模式或使用行動數據、個人熱點等受限網路時不使用 HDR。變更只會影響之後新開始的播放。"
+            "value" : "視窗所在的螢幕能顯示 HDR 時，有 HDR 真彩或杜比視界的影片會以 HDR 播放。低耗電模式或使用行動數據、個人熱點等受限網路時不使用 HDR。"
           }
         }
       }
@@ -4901,30 +5265,30 @@
         }
       }
     },
-    "有 Hi-Res 无损音频的视频在网速足够时播放无损版本，流量明显增加。杜比音频由系统按输出设备自动选择。改动只影响之后新开始的播放。" : {
+    "有 Hi-Res 无损音频的视频在网速足够时播放无损版本，流量明显增加。杜比音频由系统按输出设备自动选择。" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Videos available in Hi-Res Lossless play the lossless version when the connection is fast enough, which uses noticeably more data. Dolby audio is chosen automatically by the system based on the output device. Changes apply only to new playback."
+            "value" : "Videos available in Hi-Res Lossless play the lossless version when the connection is fast enough, which uses noticeably more data. Dolby audio is chosen automatically by the system based on the output device."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ハイレゾロスレスに対応した動画は、通信速度が十分なときにロスレス版を再生します。データ通信量が大きく増えます。ドルビーオーディオは出力デバイスに応じてシステムが自動的に選択します。変更は次に開始する再生にのみ適用されます。"
+            "value" : "ハイレゾロスレスに対応した動画は、通信速度が十分なときにロスレス版を再生します。データ通信量が大きく増えます。ドルビーオーディオは出力デバイスに応じてシステムが自動的に選択します。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "有 Hi-Res 无损音频的视频在网速足够时播放无损版本，流量明显增加。杜比音频由系统按输出设备自动选择。改动只影响之后新开始的播放。"
+            "value" : "有 Hi-Res 无损音频的视频在网速足够时播放无损版本，流量明显增加。杜比音频由系统按输出设备自动选择。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "有 Hi-Res 無損音訊的影片在網速足夠時播放無損版本，流量會明顯增加。杜比音訊由系統依輸出裝置自動選擇。變更只會影響之後新開始的播放。"
+            "value" : "有 Hi-Res 無損音訊的影片在網速足夠時播放無損版本，流量會明顯增加。杜比音訊由系統依輸出裝置自動選擇。"
           }
         }
       }
@@ -5289,6 +5653,34 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "位置"
+          }
+        }
+      }
+    },
+    "%@ pt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ pt"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ pt"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 点"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 點"
           }
         }
       }
@@ -6409,6 +6801,118 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "使用者排序：%@"
+          }
+        }
+      }
+    },
+    "“%@” 的结果" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Results for “%@”"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」の検索結果"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” 的结果"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」的結果"
+          }
+        }
+      }
+    },
+    "仅显示视频" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Videos only"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "動画のみ表示"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅显示视频"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "僅顯示影片"
+          }
+        }
+      }
+    },
+    "清除发布日期筛选" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clear publication date filter"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "投稿日フィルターを解除"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清除发布日期筛选"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清除發布日期篩選"
+          }
+        }
+      }
+    },
+    "清除时长筛选" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clear duration filter"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "再生時間フィルターを解除"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清除时长筛选"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清除時長篩選"
           }
         }
       }

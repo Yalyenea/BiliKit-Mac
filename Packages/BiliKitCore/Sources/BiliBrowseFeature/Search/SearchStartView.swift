@@ -5,17 +5,19 @@ import SwiftUI
 
 /// 搜索起始页的几何：内容宽度、分区间距、历史词胶囊与热搜行。
 enum SearchStartLayout {
-    static let maximumContentWidth: CGFloat = 760
+    static let maximumContentWidth: CGFloat = 720
     static let contentPadding: CGFloat = 24
     static let sectionSpacing: CGFloat = 28
     static let headerSpacing: CGFloat = 12
     static let historyChipSpacing: CGFloat = 8
     static let historyChipMaximumWidth: CGFloat = 240
     static let inlineSpacing: CGFloat = 8
-    static let trendingColumnCount = 2
+    static let trendingMinimumColumnWidth: CGFloat = 300
     static let trendingColumnSpacing: CGFloat = 24
-    static let trendingRowSpacing: CGFloat = 4
-    static let trendingRowVerticalPadding: CGFloat = 6
+    static let trendingRowSpacing: CGFloat = 2
+    static let trendingRowMinimumHeight: CGFloat = 34
+    static let trendingRowHorizontalPadding: CGFloat = 8
+    static let trendingRowCornerRadius: CGFloat = 6
     static let trendingRankWidth: CGFloat = 22
     static let trendingIconHeight: CGFloat = 14
     /// 前几名的序号用强调色。
@@ -155,51 +157,74 @@ struct SearchStartView: View {
                 .foregroundStyle(.secondary)
         case .loaded(let keywords):
             LazyVGrid(
-                columns: Array(
-                    repeating: GridItem(
-                        .flexible(),
+                columns: [
+                    GridItem(
+                        .adaptive(minimum: SearchStartLayout.trendingMinimumColumnWidth),
                         spacing: SearchStartLayout.trendingColumnSpacing,
                         alignment: .leading
-                    ),
-                    count: SearchStartLayout.trendingColumnCount
-                ),
+                    )
+                ],
                 alignment: .leading,
                 spacing: SearchStartLayout.trendingRowSpacing
             ) {
                 ForEach(Array(keywords.enumerated()), id: \.element.keyword) { index, keyword in
-                    trendingRow(rank: index + 1, keyword: keyword)
+                    TrendingSearchRow(
+                        rank: index + 1,
+                        keyword: keyword,
+                        iconLoader: context.iconLoader,
+                        action: { context.onSearch(keyword.keyword) }
+                    )
                 }
             }
         }
     }
 
-    private func trendingRow(rank: Int, keyword: TrendingSearchKeyword) -> some View {
-        Button {
-            context.onSearch(keyword.keyword)
-        } label: {
+    private func sectionHeader(_ title: String) -> some View {
+        Text(title)
+            .font(.title3.weight(.semibold))
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// 一项热搜的点按区域与悬停反馈，发起搜索由起始页传入。
+private struct TrendingSearchRow: View {
+    @Environment(\.locale) private var locale
+    @State private var isHovered = false
+    let rank: Int
+    let keyword: TrendingSearchKeyword
+    let iconLoader: any TrendingSearchIconLoading
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
             HStack(spacing: SearchStartLayout.inlineSpacing) {
                 Text(rank, format: .number)
                     .monospacedDigit()
-                    .fontWeight(.semibold)
-                    .foregroundStyle(
-                        rank <= SearchStartLayout.highlightedRankCount
-                            ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary)
-                    )
+                    .font(.callout.weight(isLeadingRank ? .semibold : .regular))
+                    .foregroundStyle(isLeadingRank ? .primary : .secondary)
                     .frame(width: SearchStartLayout.trendingRankWidth, alignment: .trailing)
                 Text(keyword.displayName)
                     .lineLimit(1)
                     .truncationMode(.tail)
                 if let iconURL = keyword.iconURL {
-                    TrendingSearchIconView(url: iconURL, iconLoader: context.iconLoader)
+                    TrendingSearchIconView(url: iconURL, iconLoader: iconLoader)
                         .frame(height: SearchStartLayout.trendingIconHeight)
                         .accessibilityHidden(true)
                 }
                 Spacer(minLength: 0)
             }
-            .padding(.vertical, SearchStartLayout.trendingRowVerticalPadding)
-            .contentShape(Rectangle())
+            .padding(.horizontal, SearchStartLayout.trendingRowHorizontalPadding)
+            .frame(minHeight: SearchStartLayout.trendingRowMinimumHeight)
+            .contentShape(.rect(cornerRadius: SearchStartLayout.trendingRowCornerRadius))
+            .background {
+                if isHovered {
+                    RoundedRectangle(cornerRadius: SearchStartLayout.trendingRowCornerRadius)
+                        .fill(.quaternary)
+                }
+            }
         }
         .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
         .help(keyword.displayName)
         .accessibilityLabel(
             BrowseFeatureStrings.localized(
@@ -209,10 +234,8 @@ struct SearchStartView: View {
         )
     }
 
-    private func sectionHeader(_ title: String) -> some View {
-        Text(title)
-            .font(.headline)
-            .accessibilityAddTraits(.isHeader)
+    private var isLeadingRank: Bool {
+        rank <= SearchStartLayout.highlightedRankCount
     }
 }
 

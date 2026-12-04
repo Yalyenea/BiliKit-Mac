@@ -16,6 +16,8 @@ public struct WatchLaterView: View {
     private let gridHost: NativeVideoGridHostContext
     /// 选中一个视频：BV 号与列表给的第一个分 P 的 CID（没有时为 nil），后者交给播放页提前请求播放清单。
     private let onSelect: (String, Int64?) -> Void
+    /// 由 App 打开番剧或影视，可用时带上续播秒数。
+    private let onOpenProgram: LibraryProgramOpening
     private let onPresentAuthentication: () -> Void
     private let toolbarControls: AnyView
 
@@ -25,6 +27,7 @@ public struct WatchLaterView: View {
         accountState: AccountPresentationState,
         gridHost: NativeVideoGridHostContext,
         onSelect: @escaping (String, Int64?) -> Void,
+        onOpenProgram: @escaping LibraryProgramOpening,
         onPresentAuthentication: @escaping () -> Void,
         toolbarControls: AnyView
     ) {
@@ -33,6 +36,7 @@ public struct WatchLaterView: View {
         self.accountState = accountState
         self.gridHost = gridHost
         self.onSelect = onSelect
+        self.onOpenProgram = onOpenProgram
         self.onPresentAuthentication = onPresentAuthentication
         self.toolbarControls = toolbarControls
     }
@@ -45,16 +49,31 @@ public struct WatchLaterView: View {
             watchLaterAction: .remove,
             accountState: accountState,
             gridHost: gridHost,
-            onSelect: { bvid in
-                onSelect(
-                    bvid,
-                    model.state.loadedItems.first(where: { $0.bvid == bvid })?.firstPageCID
-                )
-            },
+            onSelect: select,
             onPresentAuthentication: onPresentAuthentication,
             toolbarControls: toolbarControls,
             refresh: session.refresh
         )
+    }
+
+    private func select(_ bvid: String) {
+        guard let item = model.state.loadedItems.first(where: { $0.bvid == bvid }),
+            item.unavailability == nil
+        else { return }
+        if let program = item.program {
+            let startSeconds: Int? =
+                if case .season = program.reference {
+                    // 仅定位到季时，播放器会另选一集，条目进度可能属于另一集。
+                    nil
+                } else if case .watched(let seconds) = item.progress {
+                    seconds
+                } else {
+                    nil
+                }
+            onOpenProgram(program.reference, startSeconds)
+        } else {
+            onSelect(item.bvid, item.firstPageCID)
+        }
     }
 
     private var text: LibraryVideoListText {
@@ -76,17 +95,28 @@ public struct WatchLaterView: View {
             loadingMore: LibraryFeatureStrings.localized("正在加载更多…", locale: locale),
             gridAccessibilityLabel: LibraryFeatureStrings.localized("稍后再看视频", locale: locale),
             manualContinue: nil,
-            filteredEmpty: session.narrowsResults
-                ? LibraryVideoListText.FilteredEmpty(
-                    title: LibraryFeatureStrings.localized("没有符合条件的视频", locale: locale),
-                    description: LibraryFeatureStrings.localized(
-                        "试试调整筛选或搜索词。",
-                        locale: locale
-                    ),
-                    clearTitle: LibraryFeatureStrings.localized("清除筛选", locale: locale),
-                    clear: session.clearFilters
-                )
-                : nil
+            filteredEmpty: filteredEmpty
+        )
+    }
+
+    private var filteredEmpty: LibraryVideoListText.FilteredEmpty? {
+        guard session.narrowsResults else { return nil }
+        let hasFilters = session.appliedFilters.activeFilterCount > 0
+        let clearSearchTitle = LibraryFeatureStrings.localized("清除搜索", locale: locale)
+        let clearSearch: () -> Void = { session.clearSearch() }
+        let clearFilters: () -> Void = { session.clearFilters() }
+        let additionalClear: (title: String, action: () -> Void)? =
+            hasFilters && !session.appliedKeyword.isEmpty ? (clearSearchTitle, clearSearch) : nil
+        return LibraryVideoListText.FilteredEmpty(
+            title: LibraryFeatureStrings.localized("没有符合条件的视频", locale: locale),
+            description: hasFilters
+                ? LibraryFeatureStrings.localized("试试调整筛选或搜索词。", locale: locale)
+                : LibraryFeatureStrings.localized("试试换一个搜索词。", locale: locale),
+            clearTitle: hasFilters
+                ? LibraryFeatureStrings.localized("清除筛选", locale: locale)
+                : clearSearchTitle,
+            clear: hasFilters ? clearFilters : clearSearch,
+            additionalClear: additionalClear
         )
     }
 }

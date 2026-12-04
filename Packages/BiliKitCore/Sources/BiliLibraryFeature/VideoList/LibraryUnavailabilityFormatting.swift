@@ -11,7 +11,7 @@ enum LibraryUnavailabilityFormatting {
     ) -> String {
         switch unavailability {
         case .pgc(let label):
-            label ?? LibraryFeatureStrings.localized("番剧", locale: locale)
+            programLabel(label, locale: locale)
         case .course:
             LibraryFeatureStrings.localized("课程", locale: locale)
         case .collection:
@@ -25,9 +25,14 @@ enum LibraryUnavailabilityFormatting {
         }
     }
 
+    /// 可打开的节目和没有定位标识的节目共享服务器分类文案。
+    static func programLabel(_ label: String?, locale: Locale) -> String {
+        label ?? LibraryFeatureStrings.localized("番剧", locale: locale)
+    }
+
     /// 不可用条目缺标题时的占位：失效写“已失效视频”，其余写“无标题视频”。
     ///
-    /// 可播放条目总有标题。
+    /// 普通稿件总有标题；番剧和影视的资料库条目可能缺标题。
     static func placeholderTitle(
         _ unavailability: LibraryItemUnavailability?,
         locale: Locale = .current

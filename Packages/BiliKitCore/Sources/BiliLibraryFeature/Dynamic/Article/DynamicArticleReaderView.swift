@@ -67,9 +67,12 @@ struct DynamicArticleDetailContent: View {
                 bodySize: bodyFontSize
             ),
             rendering: model.rendering,
+            readingPosition: model.articleReadingPosition,
             onOpenLink: onOpenLink,
-            onOpenPictures: onOpenPictures
+            onOpenPictures: onOpenPictures,
+            onOpenInBrowser: { openURL($0) }
         )
+        .id(ObjectIdentifier(model.articleReadingPosition))
         .ignoresSafeArea(.container, edges: .top)
     }
 
@@ -103,20 +106,31 @@ struct DynamicArticleDetailContent: View {
 private struct DynamicArticleReader: NSViewRepresentable {
     let inputs: DynamicArticleReaderController.Inputs
     let rendering: DynamicCardRendering
+    let readingPosition: DynamicArticleReadingPosition
     let onOpenLink: (CommentLinkTarget) -> Void
     let onOpenPictures: (NativePlaybackCommentPictureGallery) -> Void
+    let onOpenInBrowser: (URL) -> Void
 
     func makeCoordinator() -> DynamicArticleReaderController {
-        DynamicArticleReaderController(rendering: rendering)
+        DynamicArticleReaderController(rendering: rendering, readingPosition: readingPosition)
     }
 
     func makeNSView(context: Context) -> DynamicArticleReaderRootView {
-        context.coordinator.update(inputs, onOpenLink: onOpenLink, onOpenPictures: onOpenPictures)
+        updateController(context.coordinator)
         return context.coordinator.rootView
     }
 
     func updateNSView(_ view: DynamicArticleReaderRootView, context: Context) {
-        context.coordinator.update(inputs, onOpenLink: onOpenLink, onOpenPictures: onOpenPictures)
+        updateController(context.coordinator)
+    }
+
+    private func updateController(_ controller: DynamicArticleReaderController) {
+        controller.update(
+            inputs,
+            onOpenLink: onOpenLink,
+            onOpenPictures: onOpenPictures,
+            onOpenInBrowser: onOpenInBrowser
+        )
     }
 
     static func dismantleNSView(

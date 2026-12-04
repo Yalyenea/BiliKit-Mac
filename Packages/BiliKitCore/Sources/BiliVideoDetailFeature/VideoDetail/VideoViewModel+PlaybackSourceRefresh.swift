@@ -15,6 +15,10 @@ extension VideoViewModel {
         guard requestedPlaybackIdentity == event.identity,
             playbackIntent == event.intent
         else { return }
+        if let item = presentedProgramPlayback, let request = programRequest {
+            refreshProgramSource(event, item: item, repository: request.repository)
+            return
+        }
         guard case .ready(let playable) = state,
             presentedPlaybackIdentity == event.identity
         else {
@@ -61,6 +65,50 @@ extension VideoViewModel {
                 self.presentPlaybackFailure(
                     of: event.identity,
                     failure: failure,
+                    retryPositionSeconds: event.positionSeconds
+                )
+            }
+        }
+    }
+
+    /// 节目换源必须按同一集重新取流，旧会话的刷新不会覆盖选中的新一集。
+    private func refreshProgramSource(
+        _ event: PlaybackSourceExpiryEvent,
+        item: ProgramEpisodePlayback,
+        repository: any ProgramRepository
+    ) {
+        guard presentedPlaybackIdentity == event.identity, sourceRefreshIntent != event.intent
+        else {
+            return
+        }
+        sourceRefreshIntent = event.intent
+        let playback = playback
+        loadTask.replace { [weak self] isCurrent in
+            guard let self else { return }
+            do {
+                let media = try await repository.playback(
+                    for: item.episode,
+                    seasonID: item.season.id
+                )
+                try Task.checkCancellation()
+                guard isCurrent() else { return }
+                // 账号权限可能在签名过期时变化；试看不能从正片的当前位置继续。
+                guard media.isProgramPreview == item.playback.isProgramPreview else {
+                    throw ContentApplicationError.playbackUnavailable
+                }
+                try await playback.refreshSource(
+                    media,
+                    identity: event.identity,
+                    intent: event.intent
+                )
+                guard isCurrent() else { return }
+                self.sourceRefreshIntent = nil
+                self.clearResumeNotice()
+            } catch {
+                guard isCurrent() else { return }
+                self.sourceRefreshIntent = nil
+                self.presentProgramPlaybackFailure(
+                    self.programLoadFailure(error),
                     retryPositionSeconds: event.positionSeconds
                 )
             }

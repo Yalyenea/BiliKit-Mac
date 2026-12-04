@@ -24,7 +24,7 @@ public struct VideoPlaybackView<PlayerContent: View>: View {
     private let onSelectRelatedVideo: (String, Int64?) -> Void
     private let onSelectPlayback: (String, Int64?) -> Void
     private let recentlyWatched: [RecentlyWatchedVideo]
-    private let onSelectRecentlyWatched: (PlaybackSelectionIntent) -> Void
+    private let onSelectIntent: (PlaybackSelectionIntent) -> Void
     private let relatedImageLoader: any NativeVideoImageLoading
     /// 在播放器里跳到当前视频的某一秒（「章节」分页）；参数是 BV 号与秒数，播放器 item 不属于该视频时由实现忽略。
     private let onSeek: @MainActor (String, Int) -> Void
@@ -41,7 +41,7 @@ public struct VideoPlaybackView<PlayerContent: View>: View {
         onSelectRelatedVideo: @escaping (String, Int64?) -> Void = { _, _ in },
         onSelectPlayback: @escaping (String, Int64?) -> Void = { _, _ in },
         recentlyWatched: [RecentlyWatchedVideo] = [],
-        onSelectRecentlyWatched: @escaping (PlaybackSelectionIntent) -> Void = { _ in },
+        onSelectIntent: @escaping (PlaybackSelectionIntent) -> Void,
         relatedImageLoader: any NativeVideoImageLoading,
         onSeek: @escaping @MainActor (String, Int) -> Void = { _, _ in },
         @ViewBuilder playerContent: @escaping () -> PlayerContent
@@ -56,7 +56,7 @@ public struct VideoPlaybackView<PlayerContent: View>: View {
         self.onSelectRelatedVideo = onSelectRelatedVideo
         self.onSelectPlayback = onSelectPlayback
         self.recentlyWatched = recentlyWatched
-        self.onSelectRecentlyWatched = onSelectRecentlyWatched
+        self.onSelectIntent = onSelectIntent
         self.relatedImageLoader = relatedImageLoader
         self.onSeek = onSeek
         self.playerContent = playerContent
@@ -65,7 +65,19 @@ public struct VideoPlaybackView<PlayerContent: View>: View {
     @ViewBuilder
     public var body: some View {
         Group {
-            if usesDetailSurface {
+            if let program = model.programState {
+                ProgramPlaybackView(
+                    state: program,
+                    reference: model.programRequest?.reference,
+                    danmakuModel: danmakuModel,
+                    imageLoader: relatedImageLoader,
+                    selectEpisode: {
+                        onSelectIntent(PlaybackSelectionIntent(program: .episode($0.id)))
+                    },
+                    retry: { _ = model.retryProgramIfFailed() },
+                    player: playerContent
+                )
+            } else if usesDetailSurface {
                 detailSurface
             } else {
                 emptyState
@@ -86,8 +98,13 @@ public struct VideoPlaybackView<PlayerContent: View>: View {
                 return
             }
             danmakuModel.selectVideo(playbackIdentity)
-            chapterModel.select(playbackIdentity)
-            onlineViewerModel.select(playbackIdentity)
+            if model.programState == nil {
+                chapterModel.select(playbackIdentity)
+                onlineViewerModel.select(playbackIdentity)
+            } else {
+                chapterModel.reset()
+                onlineViewerModel.reset()
+            }
         }
         .onChange(of: currentContext?.detail, initial: true) { _, detail in
             engagementModel.present(detail)
@@ -179,7 +196,7 @@ public struct VideoPlaybackView<PlayerContent: View>: View {
                 isReplacingVideo: model.requestedSelectionBVID.map {
                     $0 != currentContext.detail.bvid
                 } ?? false,
-                onSelectRecentlyWatched: onSelectRecentlyWatched,
+                onSelectRecentlyWatched: onSelectIntent,
                 onSelectCollectionEpisode: selectCollectionEpisode,
                 relatedImageLoader: relatedImageLoader,
                 blocksPlayerHitTesting: blocksRetainedContext,
@@ -274,6 +291,10 @@ public struct VideoPlaybackView<PlayerContent: View>: View {
     }
 
     private var playbackIdentity: PlaybackItemIdentity? {
+        if let program = model.programState {
+            if case .ready(let item) = program { return item.identity }
+            return nil
+        }
         let context: VideoContext
         switch model.state {
         case .preparingPlayback(let preparing):

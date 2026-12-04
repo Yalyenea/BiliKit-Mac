@@ -168,14 +168,27 @@ extension VideoDurationFilter {
     }
 }
 
-/// 搜索页工具栏的「综合／视频／专栏／用户」分段：选中即经 `selectCategory` 换分类（已提交的搜索以同一查询词重新加载）。
+/// 搜索页工具栏的分类选择：选中即经 `selectCategory` 换分类，已提交的搜索以同一查询词重新加载。
 ///
-/// 起始页也显示，先选分类再搜。与观看历史的分段同一形态，排在当前分类的排序与筛选之前。
+/// 起始页也显示，先选分类再搜。较窄时显示原生菜单，给搜索框、排序与筛选留出空间。
 struct SearchCategoryPicker: View {
     @Environment(\.locale) private var locale
     let session: VideoSearchSession
+    let usesCompactLayout: Bool
 
     var body: some View {
+        Group {
+            if usesCompactLayout {
+                picker.pickerStyle(.menu)
+            } else {
+                picker.pickerStyle(.segmented)
+            }
+        }
+        .labelsHidden()
+        .help(AppStrings.localized("搜索分类", locale: locale))
+    }
+
+    private var picker: some View {
         Picker(
             AppStrings.localized("搜索分类", locale: locale),
             selection: Binding(get: { session.category }, set: session.selectCategory)
@@ -184,9 +197,6 @@ struct SearchCategoryPicker: View {
                 Text(category.localizedTitle(locale: locale)).tag(category)
             }
         }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        .help(AppStrings.localized("搜索分类", locale: locale))
     }
 }
 
@@ -220,6 +230,7 @@ extension SearchCategory {
         switch self {
         case .all: AppStrings.localized("综合", locale: locale)
         case .video: AppStrings.localized("视频", locale: locale)
+        case .program: AppStrings.localized("番剧影视", locale: locale)
         case .article: AppStrings.localized("专栏", locale: locale)
         case .user: AppStrings.localized("用户", locale: locale)
         }

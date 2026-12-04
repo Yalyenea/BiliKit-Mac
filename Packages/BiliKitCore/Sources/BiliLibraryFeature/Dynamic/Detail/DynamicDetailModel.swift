@@ -19,6 +19,10 @@ public final class DynamicDetailModel {
     @ObservationIgnored public let comments: PlaybackCommentsViewModel
     /// 专栏正文；显示的不是专栏时是 `.idle`。
     public private(set) var article: DynamicArticleState = .idle
+    /// 同一次详情里的正文阅读位置。
+    ///
+    /// 在另一页盖上时留给下一次挂载的阅读栏，换动态或关闭详情时换掉整份位置。
+    @ObservationIgnored private(set) var articleReadingPosition = DynamicArticleReadingPosition()
     /// 卡片的窗口级渲染资源，与动态列表同一份（`DynamicFeedSession` 的那一个），测高缓存与取图共用。
     @ObservationIgnored let rendering: DynamicCardRendering
     @ObservationIgnored private let articleUseCase: DynamicArticleUseCase
@@ -43,6 +47,7 @@ public final class DynamicDetailModel {
     /// 专栏另读正文，同一篇已读到时不重读。
     public func open(_ item: DynamicItem) {
         let previousID = self.item?.id
+        if previousID != item.id { articleReadingPosition = DynamicArticleReadingPosition() }
         self.item = item
         if let subject = item.commentSubject {
             comments.activate(subject: subject)
@@ -69,6 +74,7 @@ public final class DynamicDetailModel {
         articleTask.cancel()
         article = .idle
         item = nil
+        articleReadingPosition = DynamicArticleReadingPosition()
         comments.reset()
     }
 
@@ -96,9 +102,15 @@ public final class DynamicDetailModel {
         }
     }
 
-    /// 显示的是专栏：主区是阅读栏，「显示」菜单的字号项可用。
+    /// 当前详情属于专栏，加载与旧版格式也使用专栏页面。
     public var isShowingArticle: Bool {
         item?.isArticle == true
+    }
+
+    /// 正文阅读栏可用时，工具栏与「显示」菜单都能调整字号。
+    public var hasReadableArticle: Bool {
+        if case .loaded = article { return true }
+        return false
     }
 
     /// 显示的动态的 ID（`id_str`）；App 用它标识侧栏内容与图片预览属于哪一条。

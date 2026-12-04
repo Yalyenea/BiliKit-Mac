@@ -5,6 +5,7 @@ import Observation
 /// 播放页失败的来源：内容读取失败或播放准备失败；措辞与是否可重试见 VideoLoadFailurePresentation.swift。
 public enum VideoLoadFailure: Sendable, Equatable {
     case content(ContentApplicationError)
+    case program(ProgramPlaybackError)
     case playback
 }
 
@@ -61,6 +62,9 @@ public struct PlaybackResumeNotice: Sendable, Equatable {
 @Observable
 public final class VideoViewModel: AccountRevalidationParticipant {
     public private(set) var state: VideoLoadState = .idle
+    /// 节目和稿件共用播放任务与宿主，节目详情单独表达作品和剧集。
+    public internal(set) var programState: ProgramPlaybackState?
+    @ObservationIgnored var programRequest: ProgramPlaybackRequest?
     var failedPageCID: Int64? {
         guard case .failedPage(_, let targetPage, _) = state else { return nil }
         return targetPage.cid
@@ -103,7 +107,7 @@ public final class VideoViewModel: AccountRevalidationParticipant {
         return (detail.bvid, aid)
     }
     /// 用户最新请求的媒体身份；在 playurl 或播放器准备失败时仍保留给 retry。
-    public private(set) var requestedPlaybackIdentity: PlaybackItemIdentity?
+    public internal(set) var requestedPlaybackIdentity: PlaybackItemIdentity?
     /// 最新选择意图的 BVID；与已成功安装的媒体身份分离。
     private(set) var requestedSelectionBVID: String?
     /// 显式用户 CID；未知 pages 时可以先存在，绝不据此伪造已呈现媒体。
@@ -114,9 +118,9 @@ public final class VideoViewModel: AccountRevalidationParticipant {
     ///
     /// 外部链接给出的 `t=`，开播前失败的重试沿用；开播成功后即用过、清除。开播后的失败（含换源失败）改记为
     /// 失败时的播放位置，重试从那里继续而不是从头开始。
-    private var requestedStartSeconds: Int?
+    var requestedStartSeconds: Int?
     /// 已经由播放器成功安装的媒体身份；切换开始和失败后必须为 nil。
-    public private(set) var presentedPlaybackIdentity: PlaybackItemIdentity?
+    public internal(set) var presentedPlaybackIdentity: PlaybackItemIdentity?
     /// 仅在确认凭据失效时递增，由 App 层协调账户重校验；其他播放失败不能触发登出。
     public private(set) var authenticationRevalidationGeneration = 0
     /// Picker 当前请求的合集 episode；可能先于新视频 context 到达。
@@ -145,13 +149,13 @@ public final class VideoViewModel: AccountRevalidationParticipant {
     @ObservationIgnored private var playbackSourceExpiryTask: Task<Void, Never>?
     @ObservationIgnored private var playbackAuthenticationTask: Task<Void, Never>?
     @ObservationIgnored private let resumeActionTask = LatestTask()
-    @ObservationIgnored private(set) var playbackIntent: PlaybackLoadIntent?
+    @ObservationIgnored var playbackIntent: PlaybackLoadIntent?
     /// 正在换源的 load intent。
     ///
     /// 换源开始时记下，结束（成功或失败）时清除；同一 intent 的重复换源事件据此忽略。换源被新的视频、分 P 或
     /// reset 取代时不必清除，它们都会换掉 `playbackIntent`。
     @ObservationIgnored var sourceRefreshIntent: PlaybackLoadIntent?
-    @ObservationIgnored private let collectionEpisodes: CollectionEpisodePagesController
+    @ObservationIgnored let collectionEpisodes: CollectionEpisodePagesController
 
     public init(
         useCase: VideoUseCase,
@@ -208,6 +212,7 @@ public final class VideoViewModel: AccountRevalidationParticipant {
         startSeconds: Int? = nil,
         firstPageCIDHint: Int64? = nil
     ) {
+        if programState != nil { reset() }
         loadTask.cancel()
         collectionEpisodes.cancelRequests()
         cancelUploaderProfile()
@@ -351,6 +356,8 @@ public final class VideoViewModel: AccountRevalidationParticipant {
     /// 取消内容准备并停止播放 adapter，作为离开播放目的地的最终清理边界。
     public func reset() {
         loadTask.cancel()
+        programState = nil
+        programRequest = nil
         relatedVideoTask.cancel()
         relatedVideoState = .idle
         cancelUploaderProfile()
@@ -388,73 +395,6 @@ public final class VideoViewModel: AccountRevalidationParticipant {
             else { return }
             self.resumeNotice = nil
         }
-    }
-
-    /// 当前 item 播完时按偏好处理（`PlaybackEndPolicy`），返回做了什么或要调用方接着做什么。
-    ///
-    /// 由 App 的播放结束观察者在时间线刚进入 `ended` 时调用一次。`snapshot` 必须属于此刻呈现、也是最新请求的那一项，
-    /// 且页面已就绪；用户刚另选了分 P 或视频、旧 item 的结束才到时不动作。重播在这里执行，成功后断点浮层随之收起：它说的
-    /// “上次看到”已经不是这一轮。下一项（`PlaybackNextItem`）只给出，不在这里跳转：跳转要经过 App 的导航。
-    public func handlePlaybackEnded(
-        _ snapshot: PlaybackTimelineSnapshot,
-        behavior: PlaybackEndBehavior
-    ) async -> PlaybackEndHandling {
-        guard snapshot.state == .ended,
-            isPresenting(snapshot),
-            case .ready(let playable) = state,
-            let identity = presentedPlaybackIdentity,
-            let intent = playbackIntent
-        else { return .none }
-        let context = playable.context
-        let next: PlaybackNextItem?
-        switch PlaybackEndPolicy.action(behavior: behavior, accessNotice: playable.accessNotice) {
-        case .none:
-            return .none
-        case .replay:
-            next = .replay
-        case .next(let wraps):
-            // 用户在选集菜单里另选的一集还在解析：那是用户的选择，连播不抢。
-            if let selected = selectedCollectionEpisode,
-                collectionEpisodePageStates[selected] == .loading
-            {
-                return .none
-            }
-            next = PlaybackNextItem.after(
-                page: context.selectedPage,
-                in: context,
-                episode: currentCollectionEpisode(for: identity, in: context),
-                wraps: wraps
-            )
-        }
-        switch next {
-        case nil:
-            return .none
-        case .replay:
-            guard await playback.replayFromBeginning(identity: identity, intent: intent) else {
-                return .replayFailed
-            }
-            if presentedPlaybackIdentity == identity {
-                resumeNotice = nil
-            }
-            return .replayed
-        case .page(let page):
-            return .advance(.page(bvid: identity.bvid, page: page))
-        case .episode(let episode):
-            guard episode.isPlayableSelection else { return .nextUnavailable }
-            return .advance(.episode(episode))
-        }
-    }
-
-    /// `snapshot` 是否仍属于此刻呈现、也是最新请求的那一项（含同一次 load）。
-    ///
-    /// 播完的处理在动作前核对；连播的下一集解析完才跳转，跳转前也经它核对，期间用户换了分 P 或视频就作废。
-    public func isPresenting(_ snapshot: PlaybackTimelineSnapshot) -> Bool {
-        guard let identity = presentedPlaybackIdentity, let intent = playbackIntent else {
-            return false
-        }
-        return snapshot.identity == identity
-            && requestedPlaybackIdentity == identity
-            && snapshot.loadIntent == intent
     }
 
     private func loadRelatedVideos(for bvid: String) {
@@ -631,12 +571,30 @@ public final class VideoViewModel: AccountRevalidationParticipant {
         startSeconds: Int?,
         isCurrent: LatestTask.IsCurrent
     ) async throws -> Bool {
-        let linkStartSeconds = playable.linkStartPosition(seconds: startSeconds)
-        try await playback.load(
+        try await startMedia(
             playable.playback,
             identity: identity,
             intent: intent,
-            startPositionSeconds: linkStartSeconds ?? playable.resumePositionSeconds
+            linkStartSeconds: playable.linkStartPosition(seconds: startSeconds),
+            resumePositionSeconds: playable.resumePositionSeconds,
+            isCurrent: isCurrent
+        )
+    }
+
+    /// 稿件和节目都通过同一引擎安装媒体，并用任务代次过滤迟到的起播结果。
+    func startMedia(
+        _ media: VideoPlayback,
+        identity: PlaybackItemIdentity,
+        intent: PlaybackLoadIntent,
+        linkStartSeconds: Double?,
+        resumePositionSeconds: Double?,
+        isCurrent: LatestTask.IsCurrent
+    ) async throws -> Bool {
+        try await playback.load(
+            media,
+            identity: identity,
+            intent: intent,
+            startPositionSeconds: linkStartSeconds ?? resumePositionSeconds
         )
         try Task.checkCancellation()
         guard isCurrent() else { return false }
@@ -683,6 +641,10 @@ public final class VideoViewModel: AccountRevalidationParticipant {
         guard requestedPlaybackIdentity == event.identity,
             playbackIntent == event.intent
         else { return }
+        if programState != nil {
+            presentProgramPlaybackFailure(.playback, retryPositionSeconds: event.positionSeconds)
+            return
+        }
         let retryPositionSeconds: Double?
         switch state {
         case .preparingPlayback:

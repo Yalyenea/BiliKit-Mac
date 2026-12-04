@@ -12,12 +12,12 @@ struct NativeVideoShelfTests {
     @Test
     @MainActor
     func pagingGeometryPreservesPeekAndNarrowWindowCapacity() {
-        #expect(NativeVideoShelfGeometry.pageCapacity(viewportWidth: 784) == 3)
-        #expect(NativeVideoShelfGeometry.pageCapacity(viewportWidth: 260) == 1)
-        #expect(NativeVideoShelfGeometry.offset(for: 3) == 720)
-        #expect(NativeVideoShelfGeometry.nearestIndex(offset: 370, itemCount: 8) == 2)
-        #expect(NativeVideoShelfGeometry.documentWidth(itemCount: 0) == 0)
-        #expect(NativeVideoShelfGeometry.documentWidth(itemCount: 3) == 784)
+        #expect(VideoCardShelfGeometry.regular.pageCapacity(viewportWidth: 784) == 3)
+        #expect(VideoCardShelfGeometry.regular.pageCapacity(viewportWidth: 260) == 1)
+        #expect(VideoCardShelfGeometry.regular.offset(for: 3) == 720)
+        #expect(VideoCardShelfGeometry.regular.nearestIndex(offset: 370, itemCount: 8) == 2)
+        #expect(VideoCardShelfGeometry.regular.documentWidth(itemCount: 0) == 0)
+        #expect(VideoCardShelfGeometry.regular.documentWidth(itemCount: 3) == 784)
     }
 
     @Test(arguments: [
@@ -36,7 +36,8 @@ struct NativeVideoShelfTests {
     @MainActor
     func loadingSkeletonFillsTheVisibleWidth(_ sample: (width: CGFloat, count: Int)) {
         #expect(
-            NativeVideoShelfGeometry.placeholderCount(viewportWidth: sample.width) == sample.count
+            VideoCardShelfGeometry.regular.placeholderCount(viewportWidth: sample.width)
+                == sample.count
         )
     }
 
@@ -55,6 +56,7 @@ struct NativeVideoShelfTests {
             )
         }
         let coordinator = NativeVideoShelfView.Coordinator(
+            geometry: .regular,
             contentIdentity: "BV-parent",
             items: items,
             anchorID: nil,
@@ -82,7 +84,7 @@ struct NativeVideoShelfTests {
         }
         // 集合视图只在内容比视口宽时、布局与每次滚动中去打开外层的横向滚动条，所以要真实内容排版并滚动之后再看。
         scrollView.layoutSubtreeIfNeeded()
-        scrollView.scrollHorizontally(to: NativeVideoShelfGeometry.stride, animated: false)
+        scrollView.scrollHorizontally(to: VideoCardShelfGeometry.regular.stride, animated: false)
         scrollView.layoutSubtreeIfNeeded()
 
         #expect(Self.logicalOffset(of: scrollView) > 0)
@@ -91,7 +93,7 @@ struct NativeVideoShelfTests {
     }
 
     /// 合集横排打开时停到当前一集（前面露出上一张）；当前一集换成视野里整张可见的卡片时不动，换到视野外时跟过去；
-    /// 再点一次分页时回到开头（之后不再跟随）或回到当前一集。
+    /// 切换紧凑尺寸保持阅读位置，再点一次分页时回到开头（之后不再跟随）或回到当前一集。
     @Test(.timeLimit(.minutes(1)))
     @MainActor
     func anchorPlacesTheCurrentCardFollowsItOutOfViewAndAnswersReselection() async {
@@ -107,6 +109,7 @@ struct NativeVideoShelfTests {
             )
         }
         let coordinator = NativeVideoShelfView.Coordinator(
+            geometry: .regular,
             contentIdentity: "section",
             items: items,
             anchorID: "EP-5",
@@ -131,8 +134,13 @@ struct NativeVideoShelfTests {
             coordinator.reset()
             window.contentView = NSView()
         }
-        func update(anchorID: String, command: NativeVideoShelfScrollCommand? = nil) {
+        func update(
+            anchorID: String,
+            command: NativeVideoShelfScrollCommand? = nil,
+            geometry: VideoCardShelfGeometry = .regular
+        ) {
             coordinator.update(
+                geometry: geometry,
                 contentIdentity: "section",
                 items: items,
                 anchorID: anchorID,
@@ -144,7 +152,7 @@ struct NativeVideoShelfTests {
                 cardMenu: { _ in nil }
             )
         }
-        let placed = NativeVideoShelfGeometry.anchorOffset(for: 5)
+        let placed = VideoCardShelfGeometry.regular.anchorOffset(for: 5)
         scrollView.layoutSubtreeIfNeeded()
         // 停靠在快照完成或第一次视口布局之后才发生（都是异步的）；以位置到达为准，测试时限兜底。
         while abs(Self.logicalOffset(of: scrollView) - placed) > 0.5 {
@@ -154,13 +162,23 @@ struct NativeVideoShelfTests {
         update(anchorID: "EP-6")
         #expect(abs(Self.logicalOffset(of: scrollView) - placed) < 0.5)
 
+        update(anchorID: "EP-6", geometry: .compact)
+        let compactPosition =
+            Self.logicalOffset(of: scrollView) / VideoCardShelfGeometry.compact.stride
+        #expect(abs(compactPosition - placed / VideoCardShelfGeometry.regular.stride) < 0.01)
+        update(anchorID: "EP-6")
+        #expect(abs(Self.logicalOffset(of: scrollView) - placed) < 0.5)
+
         update(anchorID: "EP-10")
         let followed = Self.logicalOffset(of: scrollView)
         #expect(followed > placed)
-        let visibleWidth = scrollView.contentSize.width - VideoCardShelfGeometry.contentInset * 2
-        let followedCardStart = NativeVideoShelfGeometry.offset(for: 10)
+        let visibleWidth =
+            scrollView.contentSize.width - VideoCardShelfGeometry.regular.contentInset * 2
+        let followedCardStart = VideoCardShelfGeometry.regular.offset(for: 10)
         #expect(followedCardStart >= followed)
-        #expect(followedCardStart + VideoCardShelfGeometry.cardWidth <= followed + visibleWidth)
+        #expect(
+            followedCardStart + VideoCardShelfGeometry.regular.cardWidth <= followed + visibleWidth
+        )
 
         update(
             anchorID: "EP-10",
@@ -266,6 +284,7 @@ struct NativeVideoShelfTests {
             )
         }
         let coordinator = NativeVideoShelfView.Coordinator(
+            geometry: .regular,
             contentIdentity: "BV-parent-a",
             items: items,
             anchorID: nil,
@@ -297,10 +316,14 @@ struct NativeVideoShelfTests {
             Issue.record("横排没有为可见卡片发起封面请求")
             return
         }
-        scrollView.scrollHorizontally(to: NativeVideoShelfGeometry.stride / 2, animated: false)
+        scrollView.scrollHorizontally(
+            to: VideoCardShelfGeometry.regular.stride / 2,
+            animated: false
+        )
         #expect(Self.logicalOffset(of: scrollView) > 0)
 
         coordinator.update(
+            geometry: .regular,
             contentIdentity: "BV-parent-b",
             items: items,
             anchorID: nil,
@@ -347,6 +370,7 @@ struct NativeVideoShelfTests {
             )
         }
         let coordinator = NativeVideoShelfView.Coordinator(
+            geometry: .regular,
             contentIdentity: "BV-parent",
             items: items,
             anchorID: nil,
@@ -388,6 +412,7 @@ struct NativeVideoShelfTests {
         #expect(requestedIDs.isEmpty)
 
         coordinator.update(
+            geometry: .regular,
             contentIdentity: "BV-parent",
             items: items,
             anchorID: nil,
@@ -419,6 +444,7 @@ struct NativeVideoShelfTests {
             )
         }
         let coordinator = NativeVideoShelfView.Coordinator(
+            geometry: .regular,
             contentIdentity: "BV-parent",
             items: items,
             anchorID: nil,

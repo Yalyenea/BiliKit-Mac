@@ -35,8 +35,8 @@ public enum UploaderSpaceFooter: Sendable, Equatable {
 ///
 /// 投稿按游标累积（`PagedVideoList`，按 BVID 去重，无进展即停止），滚动到底时由列表调用 `loadMore` 取下一批；同一
 /// UP 主再次打开保持已加载的内容，换 UP 主或排序从第一批重来。有搜索词时列表换成空间内搜索结果（顺序由服务端决定，
-/// 排序不生效），清空搜索从投稿第一批重新读取；换 UP 主或关闭时清掉搜索词。未登录也能读取（App 端匿名签名），所以
-/// 没有登录提示。
+/// 排序不生效），清空搜索时恢复同一账户下已加载的投稿列表，否则从第一批重来；换 UP 主或关闭时清掉搜索词。
+/// 未登录也能读取（App 端匿名签名），所以没有登录提示。
 ///
 /// 第一批与下一批共用一个 `LatestTask`：新意图替换旧请求，迟到结果经 `isCurrent` 丢弃；`close` 取消。请求途中收到
 /// 并非自己被取消的取消，说明认证会话已切换，空间属于上一个身份，直接关闭。凭据失效时请求一次账户复核，复核有了确定
@@ -76,6 +76,13 @@ public final class UploaderSpaceViewModel: AccountRevalidationParticipant {
         case failed(ContentApplicationError)
     }
 
+    /// 搜索盖住的已加载投稿分页与总数，随空间或账户变化失效。
+    private struct PostsBeforeSearch {
+        let list: PagedVideoList<UploaderVideo, UploaderVideoCursor>
+        let totalCount: Int?
+        let accountID: Int64?
+    }
+
     private var phase: Phase = .closed
     /// 只在 `phase == .loaded` 时显示；开始新的第一批（换 UP 主、排序、重载）与关闭时换成空列表。
     private var list = PagedVideoList<UploaderVideo, UploaderVideoCursor>(stallPolicy: .stop)
@@ -107,6 +114,7 @@ public final class UploaderSpaceViewModel: AccountRevalidationParticipant {
     @ObservationIgnored private let loadTask = LatestTask()
     @ObservationIgnored private let profileTask = LatestTask()
     @ObservationIgnored private let accountID: @MainActor () -> Int64?
+    @ObservationIgnored private var postsBeforeSearch: PostsBeforeSearch?
     /// 关注状态的代次，隔离迟到的回滚与名片读取。
     ///
     /// 换 UP 主、关闭、名片落地与写入成功（`followDidChange`）时递增。写入失败的回滚只在代次未变时放回；名片读取发出时
@@ -155,6 +163,7 @@ public final class UploaderSpaceViewModel: AccountRevalidationParticipant {
         searchKeyword: String?,
         content: UploaderSpaceContent
     ) {
+        postsBeforeSearch = nil
         let changesOwner = self.owner?.id != owner.id
         self.content = content
         if changesOwner {
@@ -212,7 +221,7 @@ public final class UploaderSpaceViewModel: AccountRevalidationParticipant {
             guard let self, isCurrent() else { return }
             // 名片只是增强，失败时名字保持为空；凭据失效仍要复核。
             if let failure, failure.requiresAccountRevalidation {
-                revalidation.request()
+                requestAccountRevalidation()
             }
             guard let card, let owner = self.owner, owner.id == ownerID else { return }
             let profile = card.profile
@@ -286,6 +295,7 @@ public final class UploaderSpaceViewModel: AccountRevalidationParticipant {
         guard owner != nil || phase != .closed else { return }
         loadTask.cancel()
         profileTask.cancel()
+        postsBeforeSearch = nil
         owner = nil
         order = .newest
         content = .videos
@@ -321,15 +331,35 @@ public final class UploaderSpaceViewModel: AccountRevalidationParticipant {
             return
         }
         guard SearchText.isWithinLimit(keyword) else { return }
+        if searchKeyword == nil, phase == .loaded, !revalidation.isAwaiting,
+            list.loadMoreError?.requiresAccountRevalidation != true
+        {
+            // 搜索会取代在途翻页；保留原游标，让恢复后的列表可以继续加载。
+            var savedList = list
+            savedList.cancelLoadMore(requiringManualContinue: false)
+            postsBeforeSearch = PostsBeforeSearch(
+                list: savedList,
+                totalCount: totalCount,
+                accountID: accountID()
+            )
+        }
         searchKeyword = keyword
         totalCount = nil
         reload()
     }
 
-    /// 退出搜索，从投稿第一批重新读取；没有在搜索时不动作。
+    /// 退出搜索：恢复已加载的投稿，否则从第一批读取；没有在搜索时不动作。
     public func clearSearch() {
         guard owner != nil, searchKeyword != nil else { return }
         searchKeyword = nil
+        if let saved = postsBeforeSearch, saved.accountID == accountID() {
+            loadTask.cancel()
+            postsBeforeSearch = nil
+            list = saved.list
+            totalCount = saved.totalCount
+            phase = .loaded
+            return
+        }
         totalCount = nil
         reload()
     }
@@ -337,6 +367,7 @@ public final class UploaderSpaceViewModel: AccountRevalidationParticipant {
     /// 从第一批重新读取：失败重试，或换 UP 主、排序、搜索词之后。
     public func reload() {
         guard owner != nil else { return }
+        if searchKeyword == nil { postsBeforeSearch = nil }
         let fetch = fetcher()
         phase = .loading
         list = PagedVideoList(stallPolicy: .stop)
@@ -356,7 +387,7 @@ public final class UploaderSpaceViewModel: AccountRevalidationParticipant {
                 guard let self, isCurrent() else { return }
                 let failure = error as? ContentApplicationError ?? .unavailable
                 if failure.requiresAccountRevalidation {
-                    revalidation.request()
+                    requestAccountRevalidation()
                 }
                 phase = .failed(failure)
             }
@@ -382,7 +413,7 @@ public final class UploaderSpaceViewModel: AccountRevalidationParticipant {
                 guard let self, isCurrent() else { return }
                 let failure = error as? ContentApplicationError ?? .unavailable
                 if failure.requiresAccountRevalidation {
-                    revalidation.request()
+                    requestAccountRevalidation()
                 }
                 list.failLoadMore(failure)
             }
@@ -394,11 +425,18 @@ public final class UploaderSpaceViewModel: AccountRevalidationParticipant {
     }
 
     public func authenticationRevalidationConfirmedSignedOut() {
+        postsBeforeSearch = nil
         reloadFailedFirstBatchAfterRevalidation()
     }
 
     public func authenticationRevalidationFailed() {
         _ = revalidation.failed()
+    }
+
+    private func requestAccountRevalidation() {
+        // 凭据已失效，暂存列表不能恢复给之后的会话（见 SECURITY-MODEL §3）。
+        postsBeforeSearch = nil
+        revalidation.request()
     }
 
     /// 只重载停在凭据失败页的第一批，且每轮复核至多一次；加载下一批失败由用户自己重试。

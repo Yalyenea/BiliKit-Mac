@@ -3,8 +3,65 @@ import SwiftUI
 
 /// 工具栏正中的搜索框宽度：窗口足够宽时取理想宽度，变窄时随工具栏压缩到最小宽度。
 enum ToolbarSearchFieldLayout {
-    static let minimumWidth: CGFloat = 200
-    static let idealWidth: CGFloat = 544
+    static let minimumWidth: CGFloat = 156
+    static let idealWidth: CGFloat = 420
+    /// 窗口压窄后，分类改用菜单，把宽度留给搜索框和并排的排序、筛选与返回控件。
+    static let compactCategoryWidth: CGFloat = 700
+    static let compactCategorySpacing: CGFloat = 8
+}
+
+/// 将窗口级搜索命令交给当前挂载的原生搜索框，搜索页尚未挂载时保留一次请求。
+///
+/// 窗口外壳持有此桥接器并在离开搜索页时取消；搜索框随 AppKit 的挂卸登记，桥接器只弱引用它。
+@MainActor
+final class ToolbarSearchFocus {
+    private weak var field: NSSearchField?
+    private var isPending = false
+
+    func attach(_ field: NSSearchField) {
+        self.field = field
+        focusWhenReady()
+    }
+
+    func detach(_ field: NSSearchField) {
+        if self.field === field { self.field = nil }
+    }
+
+    func request() {
+        isPending = true
+        focusWhenReady()
+    }
+
+    func cancel() {
+        isPending = false
+    }
+
+    private func focusWhenReady() {
+        guard isPending, let field else { return }
+        // 工具栏挂到窗口后仍在排版，同步切换第一响应者会被本次系统布局覆盖。
+        DispatchQueue.main.async { [weak self, weak field] in
+            guard let self, let field, self.field === field, self.isPending,
+                let window = field.window, window.makeFirstResponder(field)
+            else { return }
+            self.isPending = false
+            field.selectText(nil)
+        }
+    }
+}
+
+/// AppKit 通知工具栏搜索框何时真正进入或离开窗口，供窗口级搜索命令使用。
+@MainActor
+private final class WindowSearchField: NSSearchField {
+    weak var focus: ToolbarSearchFocus?
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil {
+            focus?.detach(self)
+        } else {
+            focus?.attach(self)
+        }
+    }
 }
 
 /// 工具栏正中的搜索框：AppKit `NSSearchField` 加系统联想菜单（`NSTextSuggestionsDelegate`）。
@@ -16,6 +73,7 @@ struct ToolbarSearchField: NSViewRepresentable {
     let prompt: String
     let history: () -> [String]
     let suggestionSource: SearchSuggestionSource?
+    let focus: ToolbarSearchFocus
     let onSubmit: () -> Void
     let onSelectSuggestion: (String) -> Void
 
@@ -24,7 +82,8 @@ struct ToolbarSearchField: NSViewRepresentable {
     }
 
     func makeNSView(context: Context) -> NSSearchField {
-        let field = NSSearchField()
+        let field = WindowSearchField()
+        field.focus = focus
         field.placeholderString = prompt
         field.sendsSearchStringImmediately = false
         field.sendsWholeSearchString = true
@@ -44,6 +103,7 @@ struct ToolbarSearchField: NSViewRepresentable {
 
     static func dismantleNSView(_ field: NSSearchField, coordinator: Coordinator) {
         coordinator.cancelSuggestions()
+        coordinator.parent.focus.detach(field)
         field.suggestionsDelegate = nil
         field.delegate = nil
         field.target = nil

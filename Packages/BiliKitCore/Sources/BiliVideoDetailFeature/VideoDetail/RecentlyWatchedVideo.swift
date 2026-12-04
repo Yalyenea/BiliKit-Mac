@@ -1,4 +1,5 @@
 import BiliModels
+import BiliUI
 import Foundation
 
 /// 「刚才看过」里的一项：离开时的分 P 与秒数（可直接重建的选择意图），加上画卡片要的标题、封面、UP 主与时长。
@@ -12,8 +13,10 @@ public struct RecentlyWatchedVideo: Identifiable, Equatable, Sendable {
     public let durationSeconds: Int
     /// 离开时已到分 P 结尾（多半是播完自动连播走的）；`resumePoint` 此时不带秒数，点开从头播。
     public let isFinished: Bool
+    /// 离开时在该分 P 内的位置比例，封面用它与实际续播点对齐。
+    let coverProgressFraction: Double?
 
-    public var id: String { resumePoint.bvid }
+    public let id: String
 
     /// 把离开的视频写成一项；`resumePoint` 与详情不是同一个 BVID 时（呈现的已不是它）为 nil。
     ///
@@ -31,11 +34,18 @@ public struct RecentlyWatchedVideo: Identifiable, Equatable, Sendable {
             detail: detail,
             resumePoint: isFinished
                 ? PlaybackSelectionIntent(
-                    bvid: resumePoint.bvid,
+                    bvid: detail.bvid,
                     preferredCID: resumePoint.preferredCID
                 )
                 : resumePoint,
-            isFinished: isFinished
+            isFinished: isFinished,
+            coverProgressFraction: !isFinished
+                ? resumePoint.preferredStartSeconds.flatMap {
+                    VideoDurationFormatting.inProgressFraction(
+                        positionSeconds: $0,
+                        durationSeconds: pageDuration
+                    )
+                } : nil
         )
     }
 
@@ -48,13 +58,20 @@ public struct RecentlyWatchedVideo: Identifiable, Equatable, Sendable {
         )
     }
 
-    private init(detail: VideoDetail, resumePoint: PlaybackSelectionIntent, isFinished: Bool) {
+    private init(
+        detail: VideoDetail,
+        resumePoint: PlaybackSelectionIntent,
+        isFinished: Bool,
+        coverProgressFraction: Double? = nil
+    ) {
+        id = detail.bvid
         self.resumePoint = resumePoint
         title = detail.title
         coverURL = detail.coverURL
         ownerName = detail.owner.name
         durationSeconds = detail.durationSeconds
         self.isFinished = isFinished
+        self.coverProgressFraction = coverProgressFraction
     }
 
     /// 离分 P 结尾不到这么多秒就算看完。

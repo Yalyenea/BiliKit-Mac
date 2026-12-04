@@ -42,6 +42,10 @@ struct RecommendedNativeGridView: View {
             ),
             accessibilityLabel: BrowseFeatureStrings.localized("首页推荐视频", locale: locale),
             tailState: content.tailState,
+            decorations: NativeVideoGridDecorations(
+                topAccessory: nil,
+                scrollToTopLabel: BrowseFeatureStrings.localized("返回顶部", locale: locale)
+            ),
             host: host,
             onNearEnd: content.loadMore,
             onSelect: content.select,

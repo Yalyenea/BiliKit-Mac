@@ -8,7 +8,7 @@ import Testing
 /// 收藏写入在资料库一侧的契约：「从此收藏夹移除」只乐观移除显示中收藏夹里的那个视频条目、总数减一，回滚放回原位，
 /// 内容此间被整体替换过就不放回，被替换过或仍有在途读取时也不再算作“已在本地改过”；别处改了显示中的收藏夹时，在本页
 /// 就原地刷新、不回顶部，不在本页就回来时刷新；「收藏到…」面板的勾选从服务端归属开始，确认的改动只是勾选与初始归属
-/// 的差异，读取遇到凭据失败时请求复核。
+/// 的差异，读取遇到凭据失败时请求复核；移除成功后不留在已不存在的末页。
 @Suite(.timeLimit(.minutes(1)))
 @MainActor
 struct FavoriteFolderWriteTests {
@@ -85,6 +85,60 @@ struct FavoriteFolderWriteTests {
         #expect(!model.stillShowsRemoval(removal))
         await model.waitForCurrentTask()
         #expect(!model.stillShowsRemoval(removal))
+    }
+
+    @Test
+    func confirmedRemovalOfLastItemReturnsToThePreviousPage() async throws {
+        let (model, repository) = await makeLoadedModel()
+        let pageSize = FavoritesUseCase.pageSize
+        let firstPageAIDs = Array(1...Int64(pageSize))
+        let lastAID = Int64(pageSize + 1)
+        await repository.setPage { request in
+            .success(
+                Self.page(
+                    request,
+                    aids: request.page == 1 ? firstPageAIDs : [lastAID],
+                    totalCount: pageSize + 1
+                )
+            )
+        }
+        model.reload()
+        await model.waitForCurrentTask()
+        model.showPage(2)
+        await model.waitForCurrentTask()
+        try #require(model.currentPage == 2)
+        try #require(displayedIDs(model) == ["BV1Item\(lastAID)"])
+
+        let entry = try #require(FavoriteFolderEntry(folderID: 10, videoAID: lastAID))
+        let removal = try #require(model.removeItem(entry))
+        #expect(model.currentPage == 2)
+        #expect(displayedIDs(model).isEmpty)
+
+        await repository.setPage { request in
+            if request.page == 1 {
+                return .success(Self.page(request, aids: firstPageAIDs))
+            }
+            return .success(
+                FavoriteFolderPage(
+                    items: [],
+                    pageNumber: request.page,
+                    pageSize: pageSize,
+                    totalCount: nil,
+                    hasMore: false
+                )
+            )
+        }
+        // 写入成功后，App 只在本地变更不足以呈现新状态时要求重读。
+        if !model.stillShowsRemoval(removal) {
+            model.markNeedsReload(folderIDs: [entry.folderID])
+            await waitForObservedState {
+                if case .loading = model.phase { return false }
+                return true
+            }
+        }
+
+        #expect(model.currentPage == 1)
+        #expect(displayedIDs(model) == firstPageAIDs.map { "BV1Item\($0)" })
     }
 
     @Test
@@ -181,13 +235,14 @@ struct FavoriteFolderWriteTests {
 
     private nonisolated static func page(
         _ request: FavoriteFolderRequest,
-        aids: [Int64]
+        aids: [Int64],
+        totalCount: Int? = nil
     ) -> FavoriteFolderPage {
         FavoriteFolderPage(
             items: aids.map { favoriteItem("BV1Item\($0)", videoAID: $0) },
             pageNumber: request.page,
             pageSize: 40,
-            totalCount: aids.count,
+            totalCount: totalCount ?? aids.count,
             hasMore: false
         )
     }

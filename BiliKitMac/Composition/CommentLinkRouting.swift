@@ -53,7 +53,11 @@ struct CommentLinkRouting: Sendable {
             // 播放侧栏已把 @ 提及直接打开为空间；经这里的同样进空间，非正整数 MID 没有去向。
             return user.id.memberID.map { .space(memberID: $0) }
         case .external(let reference):
-            return linkResolver.externalURL(for: reference).map(CommentLinkRoute.web)
+            guard let url = linkResolver.externalURL(for: reference) else { return nil }
+            if let program = ProgramReference.bangumiWebPage(url) {
+                return .playback(PlaybackSelectionIntent(program: program))
+            }
+            return .web(url)
         case .search(let keyword):
             return .search(keyword: keyword)
         case .dynamic(let id):

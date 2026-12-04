@@ -11,6 +11,9 @@ extension VideoViewModel {
     /// 换分 P 期间呈现的还是旧分 P，给出的地址会指向用户刚离开的那一个，所以不给。多 P 视频带 `p=`。`timeline` 属于当前呈现的分 P 时按 `PlaybackShareLinkPolicy` 决定带不带 `t=`，否则不带时间：
     /// 换分 P 期间播放器上可能还是旧 item 的位置。
     public func shareURL(timeline: PlaybackTimelineSnapshot) -> URL? {
+        if let program = presentedProgramPlayback {
+            return ProgramReference.episode(program.episode.id).webPageURL
+        }
         if case .loadingPage = state { return nil }
         guard let bvid = operableBVID, let context = presentedContext else { return nil }
         let page = context.selectedPage

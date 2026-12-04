@@ -56,6 +56,23 @@ struct DynamicCardInteractionTests {
         #expect(card.hitTest(Self.center(of: comment, in: container)) === comment)
     }
 
+    @Test(arguments: [false, true])
+    func commentCountIsAnActionOnlyInTheFeed(isDetail: Bool) throws {
+        let presentation = DynamicCardPresentation(
+            item: try DynamicCardFixture.shortText.item(),
+            isDetail: isDetail
+        )
+        let (_, card) = Self.host(presentation, rendering: makeDynamicCardRendering())
+        let count = try #require(
+            Self.visibleDescendants(of: card).first {
+                $0.accessibilityLabel() == presentation.footer.commentAccessibilityLabel
+            }
+        )
+
+        #expect(count.accessibilityRole() == (isDetail ? .staticText : .button))
+        #expect(count.accessibilityPerformPress() == !isDetail)
+    }
+
     /// 转发框里的内嵌视频接收自己的点按；框里其余位置（原动态正文的非链接处）与原动态的「全文」打开原动态，经正文链接
     /// 的同一入口按 ID 打开。
     @Test

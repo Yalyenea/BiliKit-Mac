@@ -47,7 +47,7 @@ struct WatchHistoryCardFormattingTests {
         }
     }
 
-    /// 专栏卡片封面角标是「专栏」、可以点开；番剧等是不可用卡片，角标写出原因；读屏都读出类别。
+    /// 专栏与可定位的番剧卡片可以点开；不可用卡片角标写出原因；读屏都读出类别。
     @Test
     func articlesAndUnavailableEntriesShowTheirKind() {
         let locale = Locale(identifier: "zh-Hans")
@@ -59,9 +59,21 @@ struct WatchHistoryCardFormattingTests {
             item: Self.entry(id: "pgc:1", content: .unavailable(.pgc(label: "番剧"))),
             locale: locale
         )
+        let program = WatchHistoryCardPresentation(
+            item: Self.entry(
+                id: "pgc:42",
+                content: .program(
+                    LibraryProgram(reference: .episode(42), label: "电影"),
+                    progressSeconds: 65,
+                    durationSeconds: 600
+                )
+            ),
+            locale: locale
+        )
 
         let articleBadge = localized("专栏", locale: locale)
         #expect(article.coverTrailingText == articleBadge)
+        #expect(article.nativeCard.coverProgressFraction == nil)
         #expect(article.unavailableReason == nil)
         #expect(article.nativeCard.isActivatable)
         #expect(article.accessibilityLabel.contains(articleBadge))
@@ -69,6 +81,11 @@ struct WatchHistoryCardFormattingTests {
         #expect(bangumi.unavailableReason == "番剧")
         #expect(!bangumi.nativeCard.isActivatable)
         #expect(bangumi.accessibilityLabel.contains("番剧"))
+        #expect(program.unavailableReason == nil)
+        #expect(program.nativeCard.isActivatable)
+        #expect(program.coverTrailingText == "1:05/10:00")
+        #expect(program.nativeCard.coverProgressFraction == 65.0 / 600)
+        #expect(program.accessibilityLabel.contains("电影"))
     }
 
     @Test
@@ -107,22 +124,28 @@ struct WatchHistoryCardFormattingTests {
     }
 
     @Test(arguments: [
-        (progress: 65, duration: 600, expected: "1:05/10:00"),
-        (progress: 3_661, duration: 7_322, expected: "1:01:01/2:02:02"),
-        (progress: 0, duration: 0, expected: "0:00/0:00"),
-        (progress: 600, duration: 600, expected: completedText)
+        (progress: 65, duration: 600, expected: "1:05/10:00", fraction: 65.0 / 600 as Double?),
+        (progress: 3_661, duration: 7_322, expected: "1:01:01/2:02:02", fraction: 0.5),
+        (progress: 0, duration: 0, expected: "0:00/0:00", fraction: nil),
+        (progress: 600, duration: 600, expected: completedText, fraction: nil)
     ])
     func progressShowsElapsedDurationOrCompletedState(
         progress: Int,
         duration: Int,
-        expected: String
+        expected: String,
+        fraction: Double?
     ) {
-        #expect(
-            LibraryCardFormatting.progress(
-                progressSeconds: progress,
-                durationSeconds: duration
-            ) == expected
+        let content = WatchHistoryContent.video(
+            bvid: "BV1HistoryProgress",
+            progressSeconds: progress,
+            durationSeconds: duration,
+            firstPageCID: nil
         )
+        let presentation = WatchHistoryCardPresentation(
+            item: Self.entry(id: "BV1HistoryProgress", content: content)
+        )
+        #expect(presentation.coverTrailingText == expected)
+        #expect(presentation.nativeCard.coverProgressFraction == fraction)
     }
 
     /// 今天、昨天的写法来自 `DateFormatter` 的相对日期，它只认设备当前的日期，所以这里以真实的今天为基准、时刻固定；

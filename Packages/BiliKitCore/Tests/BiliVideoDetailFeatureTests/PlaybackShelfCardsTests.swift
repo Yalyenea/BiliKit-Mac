@@ -57,7 +57,7 @@ struct PlaybackShelfCardsTests {
         let nowPlaying = RecentlyWatchedVideo(
             nowPlaying: makeVideoDetail(bvid: "BVNow", coverURL: cover, pages: [makeTestPage(1)])
         )
-        let page = VideoPage(cid: 1_001, index: 1, title: "P1", durationSeconds: 600)
+        let page = VideoPage(cid: 1_002, index: 2, title: "P2", durationSeconds: 600)
         let leftPoint = PlaybackSelectionIntent(
             bvid: "BVLeft",
             preferredCID: page.cid,
@@ -65,13 +65,18 @@ struct PlaybackShelfCardsTests {
         )
         let left = try #require(
             RecentlyWatchedVideo(
-                detail: makeVideoDetail(bvid: "BVLeft", pages: [page]),
+                detail: makeVideoDetail(
+                    bvid: "BVLeft",
+                    durationSeconds: 610,
+                    pages: [makeTestPage(1), page]
+                ),
                 resumePoint: leftPoint
             )
         )
         let cards = RecentlyWatchedShelfCards(entries: [nowPlaying, left])
 
         #expect(cards.presentations.map { $0.nowPlayingText != nil } == [true, false])
+        #expect(cards.presentations.map(\.coverProgressFraction) == [nil, 42.0 / 600])
         #expect(cards.resumePoint(forCardID: "BVNow") == nil)
         #expect(cards.resumePoint(forCardID: "BVLeft") == leftPoint)
         // 与其他视频卡片同一条规则：封面请求 CDN 缩略图，不请求原图。

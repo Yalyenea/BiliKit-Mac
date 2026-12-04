@@ -11,6 +11,7 @@ enum AppTab: Hashable, CaseIterable {
     case search
     case home
     case popular
+    case program
     /// 动态：关注的人的视频投稿；在顶部无标题的一组里，但只按账户读取，未登录时是登录门槛。
     case dynamic
     case watchLater
@@ -60,31 +61,6 @@ struct UploaderSpaceDestination: Equatable {
 struct AppHistoryEntry: Identifiable, Equatable {
     let id: UInt64
     var destination: AppDestination
-}
-
-/// 协调器驱动播放的入口，由 `WindowComposition` 构造；协调器不拥有播放器。
-struct AppPlaybackSession {
-    /// 开始或替换活视频。
-    let start: (PlaybackSelectionIntent) -> Void
-    /// 停止播放器与弹幕。
-    let stop: () -> Void
-    /// 暂停，让画面停在当前帧随旧页离开；还没有呈现中的画面（仍在加载）时不暂停并返回 false：这时没有画面可留，
-    /// 暂停也拦不住随后加载完成的自动起播。
-    let pauseKeepingPicture: () -> Bool
-    /// 活视频此刻是否在播放（含等待缓冲）；被盖住时据此记下“是不是盖住暂停的”。
-    let isPlaying: () -> Bool
-    /// 继续播放活视频；回到被盖住、由盖住暂停的视频时调用。
-    let resume: () -> Void
-    /// 呈现中视频此刻的秒数；没有呈现中的视频时为 nil。
-    ///
-    /// 被盖住暂停时记下，回来时据此判断用户被盖住期间动过没有。
-    let presentedPosition: () -> Double?
-    /// 活视频此刻的分 P 与秒数，写成重建用的选择意图；没有呈现中的视频时为 nil。
-    let resumePoint: () -> PlaybackSelectionIntent?
-    /// 把呈现中的视频写成「刚才看过」的一项（标题、封面等取自视频模型）；呈现的已不是这个 BVID 时为 nil。
-    let recentlyWatchedEntry: (PlaybackSelectionIntent) -> RecentlyWatchedVideo?
-    /// 画中画是否进行中；被盖住时画中画里的视频继续播放，不暂停。
-    let isPictureInPictureActive: () -> Bool
 }
 
 /// 活视频被盖住时由我们暂停的记录：暂停时的秒数（拿不到时为 nil）。
@@ -151,10 +127,6 @@ final class AppNavigationCoordinator {
     var currentDynamicDetailID: String? {
         guard case .dynamic(let item) = history.last?.destination else { return nil }
         return item.id.rawValue
-    }
-    /// 栈顶是不是内容类页面（播放页、动态详情）：侧栏是这一页的详情，宽度按播放态。
-    var isContentPageOnTop: Bool {
-        currentPlaybackIntent != nil || currentDynamicDetailID != nil
     }
     /// 活视频：此刻载入播放器的视频；它所在的项可能是栈顶，也可能被盖住。
     var livePlaybackBVID: String? {
@@ -328,7 +300,7 @@ final class AppNavigationCoordinator {
         openUploaderSpacePage(owner: VideoOwner(id: memberID, name: name))
     }
 
-    /// 压一层搜索结果页，以默认排序与筛选搜索 `keyword`（按搜索规则规范化）；被盖住的活视频暂停，还在加载的直接停止。
+    /// 压一层搜索页，以默认排序与筛选搜索 `keyword`（空词打开起始页）；被盖住的活视频暂停，还在加载的直接停止。
     ///
     /// 栈顶已是搜索页时原地换成新的搜索；页内再搜不经过这里，由搜索会话在这一页里原地替换。
     func openSearchPage(keyword: String) {
@@ -366,6 +338,13 @@ final class AppNavigationCoordinator {
         openPlayback(PlaybackSelectionIntent(bvid: bvid))
     }
 
+    /// 从作品列表、资料库或播放页的选集打开官方节目。
+    func openProgram(_ reference: ProgramReference, startSeconds: Int? = nil) {
+        openPlayback(
+            PlaybackSelectionIntent(program: reference, preferredStartSeconds: startSeconds)
+        )
+    }
+
     /// 来源列表与相关推荐打开视频：`firstPageCIDHint` 是列表给的第一个分 P 的 CID，只用来与详情并行请求播放清单。
     func openPlayback(_ bvid: String, firstPageCIDHint: Int64?) {
         openPlayback(PlaybackSelectionIntent(bvid: bvid, firstPageCIDHint: firstPageCIDHint))
@@ -388,6 +367,15 @@ final class AppNavigationCoordinator {
         )
     }
 
+    /// 连播只在节目播放页仍是活跃栈顶时进入下一集。
+    func continueProgram(_ reference: ProgramReference) {
+        guard let top = history.last, top.id == liveEntryID else { return }
+        openPlayback(
+            PlaybackSelectionIntent(program: reference, preferredStartSeconds: 0),
+            preservesSidebarContext: true
+        )
+    }
+
     /// 从侧栏上下文层（UP 主空间）里选择视频：用户仍在逛这个空间，上下文层保留。
     func openPlaybackFromSidebarContext(_ bvid: String) {
         openPlayback(PlaybackSelectionIntent(bvid: bvid), preservesSidebarContext: true)
@@ -405,7 +393,7 @@ final class AppNavigationCoordinator {
         _ intent: PlaybackSelectionIntent,
         preservesSidebarContext: Bool
     ) {
-        guard !intent.bvid.isEmpty else { return }
+        if let bvid = intent.bvid, bvid.isEmpty { return }
         if !preservesSidebarContext {
             dismissSidebarContext()
         }
@@ -420,11 +408,12 @@ final class AppNavigationCoordinator {
         // 返回的转场还没结束就又进了播放页：先完成上一次停止，与立即停止后再开始一样，不让旧视频的停止晚到。
         completePendingStop()
         capturePages()
-        if let live = liveIntent, live.bvid == intent.bvid {
+        if let live = liveIntent, live.target == intent.target {
             // 被盖住的就是这个视频（空间页或搜索页里又点了它）：活视频改绑到新压的这一项，不重新起播；意图明确指向另一个分 P
             // 时按换分 P 处理（视频模型在已有分 P 里切换）。
             let switchesPage =
-                intent.preferredCID != nil && intent.preferredCID != live.preferredCID
+                (intent.preferredCID != nil && intent.preferredCID != live.preferredCID)
+                || (intent.bvid == nil && intent.preferredStartSeconds != nil)
             let entry = AppHistoryEntry(
                 id: takeEntryID(),
                 destination: .playback(switchesPage ? intent : live)
@@ -480,7 +469,7 @@ final class AppNavigationCoordinator {
             guard let newTop else { return }
             if top.id == liveEntryID, let lower = nearestPlaybackEntry(below: newTop.id),
                 case .playback(let lowerIntent) = lower.destination,
-                lowerIntent.bvid == liveIntent?.bvid
+                lowerIntent.target == liveIntent?.target
             {
                 if let liveIntent {
                     history[historyIndex(of: lower.id)].destination = .playback(liveIntent)
@@ -646,11 +635,11 @@ final class AppNavigationCoordinator {
     /// 换的是另一个视频时把活视频此刻的位置记在最前，新视频自己移出列表；必须在清掉活视频之前调用。
     private func rememberRecentlyWatched(replacingWith newBVID: String?) {
         if let newBVID { recentlyWatched.removeAll { $0.id == newBVID } }
-        guard let live = liveIntent, live.bvid != newBVID else { return }
+        guard let live = liveIntent, let bvid = live.bvid, bvid != newBVID else { return }
         // 还没开始播放就切走时没有播放位置，按离开的分 P 从头记；详情也还没到时记不了，跳过。
         let point =
-            playback.resumePoint().flatMap { $0.bvid == live.bvid ? $0 : nil }
-            ?? PlaybackSelectionIntent(bvid: live.bvid, preferredCID: live.preferredCID)
+            playback.resumePoint().flatMap { $0.bvid == bvid ? $0 : nil }
+            ?? PlaybackSelectionIntent(bvid: bvid, preferredCID: live.preferredCID)
         guard let entry = playback.recentlyWatchedEntry(point) else { return }
         recentlyWatched.removeAll { $0.id == entry.id }
         recentlyWatched.insert(entry, at: 0)
@@ -662,14 +651,19 @@ final class AppNavigationCoordinator {
     /// 活视频要被新视频取代：把它此刻的分 P 与秒数写回历史里同一视频最近的播放项（`excluding` 是正被原地替换的那一项），
     /// 回去时从这里重建。
     private func rememberResumePoint(excluding excludedID: UInt64?) {
-        guard let live = liveIntent, let point = playback.resumePoint(), point.bvid == live.bvid
-        else { return }
+        guard let live = liveIntent, let point = playback.resumePoint() else { return }
+        if let bvid = live.bvid {
+            guard point.bvid == bvid else { return }
+        } else {
+            // 作品、BV 链接解析成具体一集，重建时应直接回到该集和离开时的位置。
+            guard case .program = point.target else { return }
+        }
         guard
             let index = history.lastIndex(where: { entry in
                 guard entry.id != excludedID, case .playback(let intent) = entry.destination else {
                     return false
                 }
-                return intent.bvid == live.bvid
+                return intent.target == live.target
             })
         else { return }
         history[index].destination = .playback(point)

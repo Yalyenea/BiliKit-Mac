@@ -19,6 +19,7 @@ struct FavoriteFolderContentView: View {
     let model: FavoriteFolderViewModel
     let gridHost: NativeVideoGridHostContext
     let onSelect: (String) -> Void
+    let onOpenProgram: LibraryProgramOpening
 
     var body: some View {
         ZStack {
@@ -177,7 +178,7 @@ struct FavoriteFolderContentView: View {
             bottomInset: showsPager ? PageNumberPagerGeometry.reservedHeight : 0,
             host: gridHost,
             onNearEnd: {},
-            onSelect: onSelect,
+            onSelect: { select($0, in: items) },
             cardMenu: { card in
                 LibraryVideoCardMenu.menu(
                     for: card,
@@ -196,6 +197,17 @@ struct FavoriteFolderContentView: View {
                 refreshingLabel: LibraryFeatureStrings.localized("正在刷新收藏夹", locale: locale),
                 errorMessage: model.refreshError.map(failures.message(for:))
             )
+        }
+    }
+
+    private func select(_ id: String, in items: [FavoriteItem]) {
+        guard let item = items.first(where: { $0.id == id }), item.unavailability == nil else {
+            return
+        }
+        if let program = item.program {
+            onOpenProgram(program.reference, nil)
+        } else {
+            onSelect(id)
         }
     }
 

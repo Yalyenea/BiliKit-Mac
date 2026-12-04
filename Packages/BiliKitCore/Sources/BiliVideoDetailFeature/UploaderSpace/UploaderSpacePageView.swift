@@ -10,11 +10,12 @@ import SwiftUI
 /// 「返回顶部」；动态页签是 App 交来的 `dynamics`（Library 的空间动态，头部同样是 `UploaderSpacePageHeaderView`）。
 ///
 /// 内容、排序、搜索、页签与翻页归 `UploaderSpaceViewModel`（整页那一份，由 App 的导航打开）；滚动位置、回顶请求与取图 port
-/// 来自 App 的 `NativeVideoGridHostContext`。投稿网格在各状态下都在（加载中、空与失败时没有卡片），头部是它的顶部附加
-/// 视图，始终是同一个宿主：换排序、搜索或首次加载完成都不拆网格、不丢头部里的焦点；加载中、空与失败的内容画在头部
-/// 下方。页签放在正中：放在右侧时，右侧的排序与搜索随页签增减会让它跳位。导航标题与「已关注」菜单的预读挂在两种页签外面。
+/// 来自 App 的 `NativeVideoGridHostContext`。同一投稿条件的网格在加载、空与失败状态都保留，头部随网格滚动。
+/// 普通投稿与搜索结果各挂接自己的位置，工具栏的搜索框保持挂载。页签居中，右侧排序与搜索的变化不影响它的位置。
+/// 导航标题与「已关注」菜单预读挂在两种页签外面。
 /// 选中投稿交给 `onSelect`。
 public struct UploaderSpacePageView: View {
+    @Environment(\.locale) private var locale
     @Environment(\.uploaderFollowingMenu) private var followingMenu
     let model: UploaderSpaceViewModel
     let imagePipeline: any VideoDetailImageLoading
@@ -31,6 +32,7 @@ public struct UploaderSpacePageView: View {
     @Environment(\.videoCardAccountWriting) private var accountWriting
     /// 卡片展示数据按位置缓存，加载更多时只格式化新追加的投稿，见 `NativeVideoCardCache`。
     @State private var cards = NativeVideoCardCache<UploaderVideo>()
+    private static let searchScopeHeight: CGFloat = 32
 
     public init(
         model: UploaderSpaceViewModel,
@@ -80,7 +82,7 @@ public struct UploaderSpacePageView: View {
             grid
                 .ignoresSafeArea(.container, edges: .top)
             stateContent
-                .padding(.top, UploaderSpacePageGeometry.headerHeight)
+                .padding(.top, videosHeaderHeight)
         }
         .overlay(alignment: .bottom) {
             PaginationStatusOverlay(paginationStatus)
@@ -126,16 +128,8 @@ public struct UploaderSpacePageView: View {
             ),
             decorations: NativeVideoGridDecorations(
                 topAccessory: NativeVideoGridTopAccessory(
-                    height: UploaderSpacePageGeometry.headerHeight,
-                    content: AnyView(
-                        UploaderSpacePageHeaderView(
-                            model: model,
-                            imagePipeline: imagePipeline,
-                            follow: follow,
-                            onToggleFollow: onToggleFollow,
-                            onUnfollow: onUnfollow
-                        )
-                    )
+                    height: videosHeaderHeight,
+                    content: AnyView(videosHeader)
                 ),
                 scrollToTopLabel: VideoDetailFeatureStrings.localized("返回顶部")
             ),
@@ -150,6 +144,45 @@ public struct UploaderSpacePageView: View {
                 )
             }
         )
+        // 同一空间的普通列表与搜索结果用独立保活位置；搜索框在网格外，换结果时不拆工具栏。
+        .id(model.searchKeyword)
+    }
+
+    private var videosHeaderHeight: CGFloat {
+        UploaderSpacePageHeaderView.height
+            + (model.searchKeyword == nil ? 0 : Self.searchScopeHeight)
+    }
+
+    private var videosHeader: some View {
+        VStack(spacing: 0) {
+            UploaderSpacePageHeaderView(
+                model: model,
+                imagePipeline: imagePipeline,
+                follow: follow,
+                onToggleFollow: onToggleFollow,
+                onUnfollow: onUnfollow
+            )
+            if let keyword = model.searchKeyword {
+                let label = VideoDetailFeatureStrings.localized("搜索词「\(keyword)」", locale: locale)
+                HStack(spacing: UploaderSpacePageGeometry.avatarTextSpacing) {
+                    Label(label, systemImage: "magnifyingglass")
+                        .font(.callout.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .help(label)
+                    Spacer(minLength: 0)
+                    Button(
+                        VideoDetailFeatureStrings.localized("清除搜索", locale: locale),
+                        action: model.clearPageSearch
+                    )
+                    .buttonStyle(.borderless)
+                    .fixedSize(horizontal: true, vertical: false)
+                }
+                .padding(.horizontal, UploaderSpacePageGeometry.horizontalPadding)
+                .frame(height: Self.searchScopeHeight)
+            }
+        }
     }
 
     @ViewBuilder
@@ -162,23 +195,33 @@ public struct UploaderSpacePageView: View {
         case .failed(let error):
             ContentUnavailableView {
                 Label(
-                    VideoDetailFeatureStrings.localized("无法加载内容"),
+                    model.searchKeyword == nil
+                        ? VideoDetailFeatureStrings.localized("无法加载内容", locale: locale)
+                        : VideoDetailFeatureStrings.localized("无法搜索投稿", locale: locale),
                     systemImage: "exclamationmark.triangle"
                 )
             } description: {
-                Text(ContentFailureText.message(for: error))
+                Text(ContentFailureText.message(for: error, locale: locale))
             } actions: {
                 if error.isRetryable {
-                    Button(VideoDetailFeatureStrings.localized("重试"), action: model.reload)
+                    Button(
+                        VideoDetailFeatureStrings.localized("重试", locale: locale),
+                        action: model.reload
+                    )
                 }
             }
         case .loaded(let videos) where videos.isEmpty:
-            ContentUnavailableView(
-                model.searchKeyword == nil
-                    ? VideoDetailFeatureStrings.localized("还没有投稿")
-                    : VideoDetailFeatureStrings.localized("没有找到相关投稿"),
-                systemImage: "play.rectangle"
-            )
+            if model.searchKeyword != nil {
+                ContentUnavailableView(
+                    VideoDetailFeatureStrings.localized("没有找到相关投稿", locale: locale),
+                    systemImage: "magnifyingglass"
+                )
+            } else {
+                ContentUnavailableView(
+                    VideoDetailFeatureStrings.localized("还没有投稿", locale: locale),
+                    systemImage: "play.rectangle"
+                )
+            }
         case .loaded:
             EmptyView()
         }
@@ -281,12 +324,18 @@ private struct UploaderSpacePageSearch: ViewModifier {
                 model.submitSearch(model.searchDraft)
             }
             .onChange(of: model.searchDraft) { _, draft in
-                if draft.isEmpty { model.clearSearch() }
+                if draft.isEmpty { model.clearPageSearch() }
             }
     }
 }
 
 extension UploaderSpaceViewModel {
+    /// 工具栏和页内状态共用清空入口，退出搜索时草稿与已提交的关键词同时清空。
+    fileprivate func clearPageSearch() {
+        searchDraft = ""
+        clearSearch()
+    }
+
     /// 页面上显示的 UP 主：只凭 MID 打开、名片还没到或失败时名字为空，显示 UID（与预览一致，“UID”不做本地化）。
     var displayOwner: VideoOwner {
         guard let owner else { return VideoOwner(id: 0, name: "") }

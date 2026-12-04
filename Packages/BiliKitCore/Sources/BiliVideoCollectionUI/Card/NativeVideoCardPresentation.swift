@@ -55,6 +55,8 @@ package struct NativeVideoCardPresentation: NativeGridCardPresentation {
     package let showsAvatar: Bool
     package let coverMetrics: [NativeVideoCardMetric]
     package let coverTrailingText: String?
+    /// 可播放卡片的封面进度，只有有限且介于 0 与 1 之间的未完成比例；精确进度由调用方放进读屏文案。
+    package let coverProgressFraction: Double?
     package let footerLeadingText: String
     package let footerTrailingText: String?
     /// 尾部文字前的小图标（SF Symbol 名），只用于普通样式。
@@ -63,6 +65,8 @@ package struct NativeVideoCardPresentation: NativeGridCardPresentation {
     package let accessibilityLabel: String
     package let accessibilityHelp: String?
     package let availability: NativeVideoCardAvailability
+    /// 资料库菜单据此限制普通视频操作；渲染与激活只看 `availability`。
+    package let isProgram: Bool
     /// 正在播放时的标记文字（调用方已本地化）；非 nil 时卡片画正在播放底色，页脚尾部换成这个标记。
     package let nowPlayingText: String?
     /// UP 主入口；只有 MID 为正、名字非空且是 `footerLeadingText` 的开头时才有，否则为 nil。
@@ -81,6 +85,7 @@ package struct NativeVideoCardPresentation: NativeGridCardPresentation {
         showsAvatar: Bool,
         coverMetrics: [NativeVideoCardMetric] = [],
         coverTrailingText: String? = nil,
+        coverProgressFraction: Double? = nil,
         footerLeadingText: String,
         footerTrailingText: String? = nil,
         footerTrailingSymbolName: String? = nil,
@@ -88,6 +93,7 @@ package struct NativeVideoCardPresentation: NativeGridCardPresentation {
         accessibilityLabel: String,
         accessibilityHelp: String? = nil,
         availability: NativeVideoCardAvailability = .available,
+        isProgram: Bool = false,
         nowPlayingText: String? = nil,
         owner: NativeVideoCardOwner? = nil
     ) {
@@ -99,6 +105,10 @@ package struct NativeVideoCardPresentation: NativeGridCardPresentation {
         // 封面只有两个指标位，多出的丢弃。
         self.coverMetrics = Array(coverMetrics.prefix(2))
         self.coverTrailingText = coverTrailingText
+        self.coverProgressFraction = coverProgressFraction.flatMap { fraction in
+            availability == .available && fraction.isFinite && fraction > 0 && fraction < 1
+                ? fraction : nil
+        }
         self.footerLeadingText = footerLeadingText
         self.footerTrailingText = footerTrailingText
         self.footerTrailingSymbolName = footerTrailingSymbolName
@@ -106,6 +116,7 @@ package struct NativeVideoCardPresentation: NativeGridCardPresentation {
         self.accessibilityLabel = accessibilityLabel
         self.accessibilityHelp = accessibilityHelp
         self.availability = availability
+        self.isProgram = isProgram
         self.nowPlayingText = nowPlayingText
         self.owner = owner.flatMap { owner in
             owner.memberID > 0 && !owner.name.isEmpty && footerLeadingText.hasPrefix(owner.name)
