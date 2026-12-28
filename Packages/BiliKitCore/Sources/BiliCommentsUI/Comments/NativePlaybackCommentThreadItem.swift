@@ -71,7 +71,8 @@ package final class NativePlaybackCommentThreadItem: NativeLayoutSizedCollection
 private final class NativePlaybackCommentThreadView: NSView {
     nonisolated override var isFlipped: Bool { true }
     private let rootRow = NativePlaybackCommentRowView()
-    private let repliesPanel = NativePlaybackCommentRepliesPanelView()
+    // 面板持有分页、对话与加载控件，首次遇到回复才创建，之后随条目复用。
+    private var repliesPanel: NativePlaybackCommentRepliesPanelView?
     private let separator = NSBox()
     private var presentation: NativePlaybackCommentThreadPresentation?
     private var textRenderer: NativePlaybackCommentTextRenderer?
@@ -80,7 +81,6 @@ private final class NativePlaybackCommentThreadView: NSView {
         super.init(frame: frameRect)
         separator.boxType = .separator
         addSubview(rootRow)
-        addSubview(repliesPanel)
         addSubview(separator)
         setAccessibilityElement(false)
     }
@@ -122,7 +122,17 @@ private final class NativePlaybackCommentThreadView: NSView {
             onOpenAuthorSpace: onOpenAuthorSpace,
             actions: rowActions
         )
-        repliesPanel.configure(
+        needsLayout = true
+        guard presentation.thread.displayedReplyCount > 0 else {
+            repliesPanel?.reset()
+            return
+        }
+        let panel = repliesPanel ?? NativePlaybackCommentRepliesPanelView()
+        if repliesPanel == nil {
+            addSubview(panel, positioned: .below, relativeTo: separator)
+            repliesPanel = panel
+        }
+        panel.configure(
             thread: presentation.thread,
             replyState: presentation.replyState,
             textRenderer: textRenderer,
@@ -142,7 +152,6 @@ private final class NativePlaybackCommentThreadView: NSView {
             onOpenAuthorSpace: onOpenAuthorSpace,
             rowActions: rowActions
         )
-        needsLayout = true
     }
 
     override func layout() {
@@ -162,6 +171,13 @@ private final class NativePlaybackCommentThreadView: NSView {
         let panelWidth = NativePlaybackCommentsItemMeasurement.repliesPanelWidth(
             threadWidth: bounds.width
         )
+        separator.frame = NSRect(
+            x: NativePlaybackCommentsItemMeasurement.replyPanelLeading,
+            y: max(0, bounds.height - 1),
+            width: panelWidth,
+            height: 1
+        )
+        guard let repliesPanel, !repliesPanel.isHidden else { return }
         let panelHeight = NativePlaybackCommentsItemMeasurement.repliesPanel(
             thread: presentation.thread,
             replyState: presentation.replyState,
@@ -169,31 +185,23 @@ private final class NativePlaybackCommentThreadView: NSView {
             textRenderer: textRenderer,
             textScope: presentation.textScope
         )
-        repliesPanel.isHidden = panelHeight <= 0
         repliesPanel.frame = NSRect(
             x: NativePlaybackCommentsItemMeasurement.replyPanelLeading,
-            y: rootRow.frame.maxY
-                + (panelHeight > 0 ? NativePlaybackCommentsItemMeasurement.rootPanelGap : 0),
+            y: rootRow.frame.maxY + NativePlaybackCommentsItemMeasurement.rootPanelGap,
             width: panelWidth,
             height: panelHeight
-        )
-        separator.frame = NSRect(
-            x: NativePlaybackCommentsItemMeasurement.replyPanelLeading,
-            y: max(0, bounds.height - 1),
-            width: panelWidth,
-            height: 1
         )
     }
 
     func releaseOffscreenResources() {
         rootRow.releaseOffscreenResources()
-        repliesPanel.releaseOffscreenResources()
+        repliesPanel?.releaseOffscreenResources()
     }
 
     func reset() {
         presentation = nil
         textRenderer = nil
         rootRow.reset()
-        repliesPanel.reset()
+        repliesPanel?.reset()
     }
 }

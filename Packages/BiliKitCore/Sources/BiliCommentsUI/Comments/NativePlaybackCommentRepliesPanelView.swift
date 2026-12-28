@@ -61,7 +61,7 @@ final class NativePlaybackCommentRepliesPanelView: NSView {
     private var dialogOriginID: CommentID?
     /// 页码条被加载状态暂时替代时记下翻页方向；仅在收起按钮仍保有临时焦点时恢复。
     private var suspendedPageDirection: NativePlaybackCommentReplyPager.Direction?
-    private var thread: CommentThread?
+    private var replyCount = 0
     private var replyState: PlaybackCommentReplyState?
     private var textRenderer: NativePlaybackCommentTextRenderer?
     private var textScope: NativePlaybackCommentTextScope?
@@ -149,6 +149,7 @@ final class NativePlaybackCommentRepliesPanelView: NSView {
             .withAlphaComponent(0.12).cgColor
     }
 
+    /// 根评论条目只在有可见回复时配置面板，原地更新时沿用焦点和已显示的回复行。
     func configure(
         thread: CommentThread,
         replyState: PlaybackCommentReplyState?,
@@ -181,7 +182,7 @@ final class NativePlaybackCommentRepliesPanelView: NSView {
             replyRows.first { $0.commentForLayout?.id == origin }?.dialogFocusControl
         }
         let opensFocusedDialog = focusedDialogOrigin != nil && previousFocus === focusedDialogOrigin
-        self.thread = thread
+        replyCount = thread.displayedReplyCount
         self.replyState = replyState
         self.textRenderer = textRenderer
         self.textScope = textScope
@@ -192,19 +193,6 @@ final class NativePlaybackCommentRepliesPanelView: NSView {
         self.onShowDialog = onShowDialog
         self.onLoadMoreDialog = onLoadMoreDialog
         self.onCloseDialog = onCloseDialog
-        guard case .available(let details) = thread.root.payload,
-            details.replyCount > 0
-        else {
-            retireRows(replyRows)
-            replyRows = []
-            isHidden = true
-            loadingSpinner.setSpinning(false)
-            shownRootID = thread.id
-            shownReplyIDs = []
-            dialogOriginID = nil
-            suspendedPageDirection = nil
-            return
-        }
         isHidden = false
         let expanded = replyState?.isExpanded == true
         let dialog = expanded ? replyState?.dialog : nil
@@ -275,7 +263,7 @@ final class NativePlaybackCommentRepliesPanelView: NSView {
             ? replyState.map {
                 NativePlaybackCommentsItemMeasurement.replyFooterLayout(
                     for: $0,
-                    replyCount: details.replyCount
+                    replyCount: replyCount
                 )
             }
             : nil
@@ -292,10 +280,10 @@ final class NativePlaybackCommentRepliesPanelView: NSView {
         if let footer, let replyState {
             let pageCount = NativePlaybackCommentReplyPager.pageCount(
                 for: replyState,
-                replyCount: details.replyCount
+                replyCount: replyCount
             )
             let count = CommentPresentationFormatting.compactCount(
-                replyState.totalCount > 0 ? replyState.totalCount : details.replyCount
+                replyState.totalCount > 0 ? replyState.totalCount : replyCount
             )
             let hasArrivedAtPage =
                 replyState.pageNumber > 1 || replyState.totalCount > 0
@@ -323,7 +311,7 @@ final class NativePlaybackCommentRepliesPanelView: NSView {
                 expandButton.title = ""
                 expandButton.setAccessibilityHelp(nil)
             } else {
-                let count = CommentPresentationFormatting.compactCount(details.replyCount)
+                let count = CommentPresentationFormatting.compactCount(replyCount)
                 expandButton.title = CommentsUIStrings.localized("共 \(count) 条回复")
                 expandButton.setAccessibilityHelp(
                     CommentsUIStrings.localized("展开楼中楼，每页显示十条回复")
@@ -406,9 +394,7 @@ final class NativePlaybackCommentRepliesPanelView: NSView {
 
     override func layout() {
         super.layout()
-        guard let thread,
-            case .available(let details) = thread.root.payload
-        else { return }
+        guard replyCount > 0 else { return }
         let padding = NativePlaybackCommentsItemMeasurement.replyPanelPadding
         let width = max(60, bounds.width - padding * 2)
         var y = padding
@@ -445,7 +431,7 @@ final class NativePlaybackCommentRepliesPanelView: NSView {
         if expanded, let replyState {
             let footer = NativePlaybackCommentsItemMeasurement.replyFooterLayout(
                 for: replyState,
-                replyCount: details.replyCount
+                replyCount: replyCount
             )
             func footerFrame(_ range: Range<CGFloat>) -> NSRect {
                 NSRect(
@@ -524,6 +510,9 @@ final class NativePlaybackCommentRepliesPanelView: NSView {
     }
 
     func reset() {
+        // 条目复用和原地更新都可能清空回复，保留控件供下一楼使用。
+        guard replyCount > 0 else { return }
+        isHidden = true
         retireRows(replyRows)
         replyRows = []
         // 复用后的下一次配置按首次显示处理，不淡入。
@@ -531,7 +520,7 @@ final class NativePlaybackCommentRepliesPanelView: NSView {
         shownReplyIDs = []
         dialogOriginID = nil
         suspendedPageDirection = nil
-        thread = nil
+        replyCount = 0
         replyState = nil
         textRenderer = nil
         textScope = nil

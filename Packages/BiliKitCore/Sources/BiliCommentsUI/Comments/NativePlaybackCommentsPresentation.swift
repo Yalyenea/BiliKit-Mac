@@ -2,6 +2,16 @@ import BiliApplication
 import BiliModels
 import Foundation
 
+extension CommentThread {
+    /// 行高测量和楼中楼视图用同一份回复数。
+    ///
+    /// 不可见的根评论没有回复入口。
+    var displayedReplyCount: Int {
+        guard case .available(let details) = root.payload else { return 0 }
+        return details.replyCount
+    }
+}
+
 /// 评论行上的写入此刻能不能用：赞与踩要窗口能写入，回复还要评论区接受新评论（只读、禁止新增或已关闭时输入卡片不显示，
 /// 回复点了也没有去处）。
 package struct NativePlaybackCommentWriteAvailability: Equatable, Hashable {

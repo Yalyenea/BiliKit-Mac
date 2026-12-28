@@ -131,9 +131,8 @@ package enum NativePlaybackCommentsItemMeasurement {
         textRenderer: NativePlaybackCommentTextRenderer? = nil,
         textScope: NativePlaybackCommentTextScope? = nil
     ) -> CGFloat {
-        guard case .available(let details) = thread.root.payload,
-            details.replyCount > 0
-        else { return 0 }
+        let replyCount = thread.displayedReplyCount
+        guard replyCount > 0 else { return 0 }
         let innerWidth = max(60, width - replyPanelPadding * 2)
         var height = replyPanelPadding
         if let replyState, replyState.isExpanded {
@@ -149,7 +148,7 @@ package enum NativePlaybackCommentsItemMeasurement {
                 )
                 if index < replies.count - 1 { height += replyRowSpacing }
             }
-            height += replyFooterLayout(for: replyState, replyCount: details.replyCount).height
+            height += replyFooterLayout(for: replyState, replyCount: replyCount).height
         } else {
             let replies = Array(thread.replyPreview.prefix(2))
             for (index, reply) in replies.enumerated() {

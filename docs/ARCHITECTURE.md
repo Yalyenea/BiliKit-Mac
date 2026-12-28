@@ -277,7 +277,8 @@ layer 挂在时钟层下，由 item timebase 直接驱动；哪些弹幕在屏�
   transaction／AttributeGraph 工作；逐行 `NSHostingView` + `fittingSize` 会把全表重测放大到秒级。
   `PlaybackCommentsViewModel` 仍唯一拥有 subject、排序、分页、并发上限与 generation。布局是 BiliVideoCollectionUI 的
   `NativeMeasuredColumnLayout`：改宽度时先按比例估算全部行高，会被画出来的行当场精测并按语义锚点恢复，其余等宽度
-  停稳后分批精测；不用组合布局，它做不到只重测失效的行。
+  停稳后分批精测；不用组合布局，它做不到只重测失效的行。楼中楼的挂载和测高都由根评论的可见回复数决定，
+  没有回复时不创建对话和分页控件，复用给无回复的楼时清空并隐藏面板，后续有回复时复用控件。
 - **浏览网格与 shelf**：各来源的网格和播放页横排使用 `NSCollectionView` + 复用的原生卡片。热门 50 卡 A/B
   表明 SwiftUI `LazyVGrid`/AttributeGraph 是主要滚动成本；卡片 overlay 与文字改为持久 `CALayer`／`CATextLayer`
   后，同样约 20 秒滚动 cycles 下降约 39%，0 hitch。网格只是已加载状态的呈现，loading／empty／failure 在同一个
