@@ -1,42 +1,70 @@
 import AppKit
 import BiliUI
 
-/// 原生网格在 `CardGridGeometry` 之上的部分：组合布局的一节与近尾判断按实例的参数算，预备区域与近尾倍数是所有
+/// 网格只记上一次视口及位移，系统发起的准备与滚动后的主动刷新共用同一范围。
+///
+/// 逐行阅读时避免频繁重排，快速滚动时把更多余量分给前方，身后仍留一部分供折返。
+struct NativeGridPreparation {
+    /// 首次挂载与滚动后方各留半屏，兼顾首批请求数量和反向时的图片准备。
+    private static let margin: CGFloat = 0.5
+    /// 一次位移超过十二分之一屏，半屏余量只够再滚六次，须提早给图片下载和解码留时间。
+    private static let rapidStep: CGFloat = 1.0 / 12
+    /// 快滚每消耗三分之一屏就补充前方卡片，普通滚动等半屏余量用完再补。
+    private static let rapidRefreshStep: CGFloat = 1.0 / 3
+
+    private var previous: NSRect?
+    private var displacement: CGFloat = 0
+    private var isRapid: Bool { abs(displacement) > Self.rapidStep }
+
+    /// 系统和滚动通知可连续传入同一个视口，重复的更新保持前一次方向，换尺寸重新判断。
+    mutating func observe(_ visible: NSRect) {
+        guard !visible.isEmpty else { return }
+        defer { previous = visible }
+        guard let previous, previous.size == visible.size else {
+            displacement = 0
+            return
+        }
+        let delta = visible.minY - previous.minY
+        if delta != 0 { displacement = delta / visible.height }
+    }
+
+    func target(visible: NSRect, bounds: NSRect) -> NSRect {
+        area(visible: visible, margin: Self.margin).intersection(bounds)
+    }
+
+    private func area(visible: NSRect, margin: CGFloat) -> NSRect {
+        let margin = visible.height * margin
+        var result = visible.insetBy(dx: 0, dy: -margin)
+        if displacement != 0 {
+            // 快滚时前方的总提前量与近尾翻页一致，普通滚动只在前方多准备半屏。
+            let extra =
+                visible.height
+                * (isRapid ? CardGridGeometry.nearEndViewportMultiple - Self.margin : Self.margin)
+            if displacement < 0 { result.origin.y -= extra }
+            result.size.height += extra
+        }
+        return result
+    }
+
+    func needsRefresh(prepared: NSRect, visible: NSRect, bounds: NSRect) -> Bool {
+        // 先算应保留的余量，再裁到内容边界。否则快到最后一行时会误把实际还没准备的区域扣掉。
+        let required = area(
+            visible: visible,
+            margin: isRapid ? Self.margin - Self.rapidRefreshStep : 0
+        )
+        .intersection(bounds)
+        guard !required.isEmpty else { return false }
+        return prepared.isEmpty || prepared.minY > required.minY || prepared.maxY < required.maxY
+    }
+}
+
+/// 原生网格在 `CardGridGeometry` 之上的部分：组合布局的一节与近尾判断按实例的参数算，近尾倍数是所有
 /// 卡片种类共用的网格策略。
 extension CardGridGeometry {
-    /// 视野上下各多准备的高度（视野高度的倍数）：卡片提前创建，封面在滚到之前就开始加载。
-    ///
-    /// 调大会提前创建更多卡片、下载更多封面；调小则封面更晚开始加载，快速滚动时更容易先看到占位。
-    static let preparedViewportMultiple: CGFloat = 1
-    /// 已准备区域在视野某一侧的余量少于这个倍数的视野高度时刷新（已到内容边缘的一侧除外）。
-    ///
-    /// 调大会更频繁地重新准备，调小则余量可能在两次刷新之间耗尽。
-    static let preparedRefreshViewportMultiple: CGFloat = 0.5
     /// 视野底边离内容底部不足这么多个视野高度时请求下一页，下一页的卡片与封面在滚到之前就绪。
     ///
     /// 调大会更早翻页、多加载用户未必看到的页；调小则快速滚动时可能先到底再等下一页。
     static let nearEndViewportMultiple: CGFloat = 1.5
-
-    /// 视野上下各一屏，夹在内容范围内；不并入系统建议，避免准备区域随滚动越积越大。
-    static func preparedContentRect(visible: NSRect, bounds: NSRect) -> NSRect {
-        let margin = visible.height * preparedViewportMultiple
-        return visible.insetBy(dx: 0, dy: -margin).intersection(bounds)
-    }
-
-    /// AppKit 只在视野超出已准备区域时才再次准备；余量不足时由网格主动刷新，保持提前量。
-    static func needsPreparedContentRefresh(
-        prepared: NSRect,
-        visible: NSRect,
-        bounds: NSRect
-    ) -> Bool {
-        let target = preparedContentRect(visible: visible, bounds: bounds)
-        guard !target.isEmpty else { return false }
-        guard !prepared.isEmpty else { return true }
-        let slack = visible.height * preparedRefreshViewportMultiple
-        let isShortBelow = prepared.maxY < min(target.maxY, visible.maxY + slack)
-        let isShortAbove = prepared.minY > max(target.minY, visible.minY - slack)
-        return isShortBelow || isShortAbove
-    }
 
     /// 视野底边是否接近内容底部。
     ///

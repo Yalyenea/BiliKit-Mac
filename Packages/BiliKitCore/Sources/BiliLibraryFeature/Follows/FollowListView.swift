@@ -148,8 +148,6 @@ private struct FollowPersonGrid: View {
     let gridHost: NativeVideoGridHostContext
     let onNearEnd: () -> Void
     let onSelect: (VideoOwner) -> Void
-    /// 卡片展示数据按位置缓存，加载更多时只生成新追加的卡片，见 `NativeGridCardCache`。
-    @State private var cards = NativeGridCardCache<CardSource, NativePersonCardPresentation>()
 
     /// 决定一张卡片外观的全部输入：这个人、是否显示关系与是否特别关注（取自关系存储，写入后会变）。
     struct CardSource: Equatable {
@@ -160,7 +158,8 @@ private struct FollowPersonGrid: View {
 
     var body: some View {
         NativeGridView<NativePersonCardKind>(
-            items: cards.cards(
+            items: gridHost.cards(
+                locale: locale,
                 for: users.map {
                     CardSource(
                         user: $0,

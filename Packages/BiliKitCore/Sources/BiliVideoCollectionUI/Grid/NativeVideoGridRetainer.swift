@@ -4,7 +4,7 @@ import SwiftUI
 /// 集合视图、滚动位置与锚点），同一来源、同一内容身份、同一卡片种类再次出现时原样挂回，不重建。
 ///
 /// 规则与取舍见 ARCHITECTURE「原生 AppKit 集合视图」。每个窗口一份，由 App 的窗口组装持有，生命周期由它的
-/// owner 管理。拥有留住的 Coordinator；不拥有图片管线与内容。丢弃一个 Coordinator 时，已摘下的立即 `reset()`；
+/// owner 管理。持有 Coordinator 和每个位置最新的卡片展示缓存，图片管线与分页会话由窗口管理。丢弃一个 Coordinator 时，已摘下的立即 `reset()`；
 /// 仍挂在层级里的改为不保活并释放留住的图，等它被拆除时照常 `reset()`。
 @MainActor
 public final class NativeVideoGridRetainer {
@@ -13,7 +13,36 @@ public final class NativeVideoGridRetainer {
         let coordinator: any NativeGridRetainableCoordinator
     }
 
+    private struct CardEntry {
+        let contentIdentity: AnyHashable?
+        let locale: Locale
+        let cache: AnyObject
+    }
+
     private var entries: [AnyHashable: Entry] = [:]
+    private var cards: [AnyHashable: CardEntry] = [:]
+
+    /// SwiftUI 先生成卡片再创建 Coordinator，因此两者同属一个保活位置，分别按内容身份核对。
+    ///
+    /// 每个位置只保留一种卡片。切分类、语言或条目类型时替换，不能把旧文案和读屏标签带给新列表。
+    func cardCache<Source: Equatable, Card>(
+        for retention: NativeVideoGridRetention,
+        locale: Locale
+    ) -> NativeGridCardCache<Source, Card> {
+        if let entry = cards[retention.key],
+            entry.contentIdentity == retention.contentIdentity, entry.locale == locale,
+            let cache = entry.cache as? NativeGridCardCache<Source, Card>
+        {
+            return cache
+        }
+        let cache = NativeGridCardCache<Source, Card>()
+        cards[retention.key] = CardEntry(
+            contentIdentity: retention.contentIdentity,
+            locale: locale,
+            cache: cache
+        )
+        return cache
+    }
 
     public init() {}
 
@@ -43,8 +72,11 @@ public final class NativeVideoGridRetainer {
         return created
     }
 
-    /// 释放留住的网格替卡片留着的图（系统内存压力）；网格、滚动位置与锚点照留，挂回后缺图的卡片重新取。
-    public func releaseHeldImages() {
+    /// 内存压力时释放卡片展示缓存和留住的图片。
+    ///
+    /// 网格、滚动位置与锚点照留，挂回后缺图的卡片重新取。
+    public func releaseCachedResources() {
+        cards.removeAll()
         for entry in entries.values {
             entry.coordinator.releaseHeldImages()
         }
@@ -52,12 +84,14 @@ public final class NativeVideoGridRetainer {
 
     /// 丢弃一个位置上留住的网格（这个位置的内容不会再挂回，例如整页空间页已关闭）。
     public func discard(key: AnyHashable) {
+        cards[key] = nil
         guard let entry = entries.removeValue(forKey: key) else { return }
         Self.discard(entry.coordinator)
     }
 
     /// 丢弃全部留住的网格（关窗、账户变化：仍挂着的网格留住的图属于旧账户，也立即释放）。
     public func discardAll() {
+        cards.removeAll()
         let all = entries.values
         entries = [:]
         for entry in all {

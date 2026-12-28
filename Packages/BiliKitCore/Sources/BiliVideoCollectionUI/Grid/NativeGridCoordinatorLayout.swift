@@ -116,9 +116,11 @@ extension NativeGridView.Coordinator {
         refineMeasuredColumn(restoringViewport: true)
     }
 
-    /// 视野与已建出视图的卡片合起来覆盖的范围；单列纵向排列，已建出视图的卡片是连续的一段。
+    /// 改宽度后按锚点恢复会移动准备范围，下一轮 layout 才建出的卡片也要在本轮精测。
+    ///
+    /// 单列纵向排列，准备范围和仍有视图的卡片合起来是连续的一段。
     private func displayedContentRect() -> NSRect {
-        collectionView.visibleItems().reduce(collectionView.visibleRect) {
+        collectionView.visibleItems().reduce(collectionView.preparationTarget()) {
             $0.union($1.view.frame)
         }
     }

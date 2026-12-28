@@ -8,6 +8,7 @@ import BiliUI
 final class NativeVideoCollectionView: NativeVideoCardCollectionView {
     /// 所在网格的排法；上下方向键按它的每行张数移动，与布局同源。
     private let layoutStyle: NativeGridLayoutStyle
+    private var preparation = NativeGridPreparation()
 
     init(layoutStyle: NativeGridLayoutStyle) {
         self.layoutStyle = layoutStyle
@@ -29,7 +30,12 @@ final class NativeVideoCollectionView: NativeVideoCardCollectionView {
         return accessoryChildren + children.filter { ($0 as? NSView) !== leadingAccessoryView }
     }
 
-    /// AppKit 默认只准备视野内的卡片，封面要等卡片露出来才开始加载；这里上下各多准备一屏。
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil { preparation = NativeGridPreparation() }
+    }
+
+    /// AppKit 默认只准备视野内的卡片，封面要等卡片露出来才开始加载；这里按滚动方向提前准备。
     ///
     /// 因此 `indexPathsForVisibleItems()` 也包含视野外已准备的卡片；需要视野首卡时用 `firstVisibleItem()`。
     override func prepareContent(in rect: NSRect) {
@@ -37,9 +43,14 @@ final class NativeVideoCollectionView: NativeVideoCardCollectionView {
             super.prepareContent(in: rect)
             return
         }
-        super.prepareContent(
-            in: CardGridGeometry.preparedContentRect(visible: visibleRect, bounds: bounds)
-        )
+        super.prepareContent(in: preparationTarget())
+    }
+
+    /// 集合视图和测高单列都按当前视口取下一次准备范围，避免精测后才建出的卡片沿用估算高度。
+    func preparationTarget() -> NSRect {
+        let visible = visibleRect
+        preparation.observe(visible)
+        return preparation.target(visible: visible, bounds: bounds)
     }
 
     /// 视野首卡：与视野相交的最上一行里序号最小的卡片，网格的滚动锚点与键盘选择的起点都取它。
@@ -54,9 +65,10 @@ final class NativeVideoCollectionView: NativeVideoCardCollectionView {
     }
 
     func refreshPreparedContentIfNeeded() {
+        guard window != nil else { return }
+        preparation.observe(visibleRect)
         guard
-            window != nil,
-            CardGridGeometry.needsPreparedContentRefresh(
+            preparation.needsRefresh(
                 prepared: preparedContentRect,
                 visible: visibleRect,
                 bounds: bounds

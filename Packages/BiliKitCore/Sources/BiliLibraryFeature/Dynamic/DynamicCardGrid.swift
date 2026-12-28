@@ -24,11 +24,10 @@ struct DynamicCardGrid: View {
     let onNearEnd: () -> Void
     /// 网格的装饰：整页空间页的「动态」带空间头部与「返回顶部」，动态来源没有。
     var decorations: NativeVideoGridDecorations = .none
-    @State private var cards = NativeGridCardCache<DynamicItem, DynamicCardPresentation>()
 
     var body: some View {
         NativeGridView<DynamicCardKind>(
-            items: cards.cards(for: items.map(likes.displayed)) {
+            items: gridHost.cards(locale: locale, for: items.map(likes.displayed)) {
                 DynamicCardPresentation(item: $0, locale: locale)
             },
             context: DynamicCardContext(rendering: rendering, actions: actions),

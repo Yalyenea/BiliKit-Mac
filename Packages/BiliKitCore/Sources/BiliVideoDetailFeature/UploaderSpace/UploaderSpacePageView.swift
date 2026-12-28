@@ -31,8 +31,6 @@ public struct UploaderSpacePageView: View {
     let dynamics: AnyView
     @Environment(\.openURL) private var openURL
     @Environment(\.videoCardAccountWriting) private var accountWriting
-    /// 卡片展示数据按位置缓存，加载更多时只格式化新追加的投稿，见 `NativeVideoCardCache`。
-    @State private var cards = NativeVideoCardCache<UploaderVideo>()
     private static let searchScopeHeight: CGFloat = 32
 
     public init(
@@ -120,7 +118,11 @@ public struct UploaderSpacePageView: View {
 
     private var grid: some View {
         NativeVideoGridView(
-            items: cards.cards(for: videos, make: UploaderSpacePageCards.presentation),
+            items: gridHost.cards(
+                locale: locale,
+                for: videos,
+                make: UploaderSpacePageCards.presentation
+            ),
             accessibilityLabel: VideoDetailFeatureStrings.localized("UP 主投稿"),
             tailState: NativeVideoGridTailState(
                 canLoadMore: model.loadMoreTailIdentity != nil,

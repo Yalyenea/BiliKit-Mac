@@ -11,10 +11,15 @@ package struct NativeCardContents<Presentation: NativeGridCardPresentation>: Sen
     package private(set) var orderedIDs: [String]
 
     package init(_ items: [Presentation] = []) {
-        var seen: Set<String> = []
-        let uniqueItems = items.filter { !$0.id.isEmpty && seen.insert($0.id).inserted }
-        byID = Dictionary(uniqueKeysWithValues: uniqueItems.map { ($0.id, $0) })
-        orderedIDs = uniqueItems.map(\.id)
+        byID = Dictionary(minimumCapacity: items.count)
+        orderedIDs = []
+        orderedIDs.reserveCapacity(items.count)
+        for item in items {
+            let id = item.id
+            guard !id.isEmpty, byID[id] == nil else { continue }
+            byID[id] = item
+            orderedIDs.append(id)
+        }
     }
 
     package subscript(id: String) -> Presentation? { byID[id] }

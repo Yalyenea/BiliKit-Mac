@@ -17,12 +17,14 @@ struct SearchNativeGridView: View {
     let content: LoadedFeedContent<SearchVideo>
     let decorations: NativeVideoGridDecorations
     let host: NativeVideoGridHostContext
-    /// 卡片展示数据按位置缓存，翻页与同一列表的再次求值只格式化新追加的条目，见 `NativeVideoCardCache`。
-    @State private var cards = NativeVideoCardCache<SearchVideo>()
 
     var body: some View {
         NativeVideoGridView(
-            items: cards.cards(for: content.items, make: { Self.makePresentation($0) }),
+            items: host.cards(
+                locale: locale,
+                for: content.items,
+                make: { Self.makePresentation($0, locale: locale) }
+            ),
             accessibilityLabel: BrowseFeatureStrings.localized("搜索结果视频", locale: locale),
             tailState: content.tailState,
             decorations: decorations,

@@ -104,7 +104,7 @@ struct NativeVideoGridRetentionTests {
         #expect(await Self.waitUntil { scrollView.window == nil })
         // 离开窗口时集合视图回收全部卡片，回收的卡片视图仍活着；准备区域里视野外的那些不再拿着图。
         #expect(offscreen.allSatisfy { $0.displayedImages.isEmpty })
-        if memoryPressureWhileAway { retainer.releaseHeldImages() }
+        if memoryPressureWhileAway { retainer.releaseCachedResources() }
         source.showsGrid = true
         let returned = try #require(await Self.waitForGrid(in: window))
 

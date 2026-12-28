@@ -10,6 +10,22 @@ public struct NativeVideoGridHostContext {
     package let imageLoader: any NativeVideoImageLoading
     let retention: NativeVideoGridRetention
 
+    /// 由网格包装按当前语言生成卡片。
+    ///
+    /// 来源值需包含所有影响卡片的状态，闭包只负责映射，不捕获进缓存。
+    @MainActor
+    package func cards<Source: Equatable, Card>(
+        locale: Locale,
+        for sources: [Source],
+        make: (Source) -> Card
+    ) -> [Card] {
+        let cache: NativeGridCardCache<Source, Card> = retention.retainer.cardCache(
+            for: retention,
+            locale: locale
+        )
+        return cache.cards(for: sources, make: make)
+    }
+
     public init(
         scrollOffsetY: Binding<CGFloat>,
         scrollReset: Binding<NativeVideoGridScrollResetState>,

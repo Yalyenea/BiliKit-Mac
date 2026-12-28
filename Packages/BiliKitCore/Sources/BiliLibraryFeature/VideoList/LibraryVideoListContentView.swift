@@ -261,6 +261,7 @@ struct LibraryListContentView<
 /// 视频列表（观看历史、稍后再看、动态）的网格：视频卡片按位置缓存，卡片菜单取 `LibraryVideoCardMenu`，写入口来自 App 注入的
 /// 环境 `videoCardAccountWriting`；滚动位置、回顶请求与图片管线由根视图从 App 窗口转交。
 struct LibraryVideoGrid<Item: Sendable & Equatable>: View {
+    @Environment(\.locale) private var locale
     @Environment(\.openURL) private var openURL
     @Environment(\.videoCardAccountWriting) private var accountWriting
     @Environment(\.openUploaderSpace) private var openUploaderSpace
@@ -276,12 +277,10 @@ struct LibraryVideoGrid<Item: Sendable & Equatable>: View {
     let gridHost: NativeVideoGridHostContext
     let onNearEnd: () -> Void
     let onSelect: (String) -> Void
-    /// 卡片展示数据按条目位置缓存（含不出卡片的条目），加载更多时只格式化新追加的条目，见 `NativeGridCardCache`。
-    @State private var cards = NativeGridCardCache<Item, NativeVideoCardPresentation?>()
 
     var body: some View {
         NativeVideoGridView(
-            items: cards.cards(for: items, make: card).compactMap(\.self),
+            items: gridHost.cards(locale: locale, for: items, make: card).compactMap(\.self),
             accessibilityLabel: accessibilityLabel,
             tailState: tailState,
             host: gridHost,

@@ -14,12 +14,10 @@ struct SearchArticleGridView: View {
     let host: NativeVideoGridHostContext
     let loadMore: () -> Void
     let onOpen: (Int64) -> Void
-    /// 卡片展示数据按位置缓存，加载更多时只生成新追加的卡片，见 `NativeGridCardCache`。
-    @State private var cards = NativeGridCardCache<SearchArticle, NativeVideoCardPresentation>()
 
     var body: some View {
         NativeVideoGridView(
-            items: cards.cards(for: articles) {
+            items: host.cards(locale: locale, for: articles) {
                 SearchArticleCard.presentation($0, locale: locale)
             },
             accessibilityLabel: BrowseFeatureStrings.localized("搜索结果专栏", locale: locale),
@@ -51,11 +49,12 @@ struct SearchUserGridView: View {
     let host: NativeVideoGridHostContext
     let loadMore: () -> Void
     let onOpen: (VideoOwner) -> Void
-    @State private var cards = NativeGridCardCache<SearchUser, NativePersonCardPresentation>()
 
     var body: some View {
         NativeGridView<NativePersonCardKind>(
-            items: cards.cards(for: users) { SearchUserCard.presentation($0, locale: locale) },
+            items: host.cards(locale: locale, for: users) {
+                SearchUserCard.presentation($0, locale: locale)
+            },
             accessibilityLabel: BrowseFeatureStrings.localized("搜索结果用户", locale: locale),
             tailState: tailState,
             decorations: NativeVideoGridDecorations(

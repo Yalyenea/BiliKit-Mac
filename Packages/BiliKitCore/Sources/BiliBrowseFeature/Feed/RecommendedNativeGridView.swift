@@ -19,8 +19,6 @@ struct RecommendedNativeGridView: View {
     let content: LoadedFeedContent<RecommendedVideo>
     let disliked: [String: RecommendationFeedback]
     let host: NativeVideoGridHostContext
-    /// 卡片展示数据按位置缓存，翻页时只格式化新追加的条目，见 `NativeVideoCardCache`。
-    @State private var cards = NativeVideoCardCache<CardSource>()
 
     /// 决定一张卡片外观的全部输入：条目本身与是否标为「不感兴趣」。
     struct CardSource: Equatable {
@@ -34,11 +32,12 @@ struct RecommendedNativeGridView: View {
             uniquingKeysWith: { first, _ in first }
         )
         NativeVideoGridView(
-            items: cards.cards(
+            items: host.cards(
+                locale: locale,
                 for: content.items.map {
                     CardSource(video: $0, isDisliked: disliked[$0.bvid] != nil)
                 },
-                make: { Self.makePresentation($0.video, isDisliked: $0.isDisliked) }
+                make: { Self.makePresentation($0.video, isDisliked: $0.isDisliked, locale: locale) }
             ),
             accessibilityLabel: BrowseFeatureStrings.localized("首页推荐视频", locale: locale),
             tailState: content.tailState,

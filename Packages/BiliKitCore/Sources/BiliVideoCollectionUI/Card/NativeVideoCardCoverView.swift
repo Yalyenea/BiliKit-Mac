@@ -354,7 +354,7 @@ final class NativeVideoMergedCoverView: NSView {
     }
 
     func setImage(_ image: CGImage?, animated: Bool) {
-        imageFade.setImage(image, animated: animated)
+        imageFade.setImage(image, animated: animated, in: self)
     }
 
     override func viewDidMoveToWindow() {
@@ -709,7 +709,7 @@ package final class NativeVideoLayerImageView: NSView {
     }
 
     package func setImage(_ image: CGImage?, animated: Bool) {
-        imageFade.setImage(image, animated: animated)
+        imageFade.setImage(image, animated: animated, in: self)
     }
 
     private func refreshPlaceholderImage() {
@@ -738,14 +738,16 @@ final class NativeVideoImageFade {
         self.placeholderLayer = placeholderLayer
     }
 
-    func setImage(_ image: CGImage?, animated: Bool) {
+    func setImage(_ image: CGImage?, animated: Bool, in view: NSView) {
         imageLayer.contents = image
         guard image != nil else {
             fade.cancel(on: imageLayer)
             placeholderLayer.isHidden = false
             return
         }
-        let fades = fade.fadeIn(imageLayer, animated: animated) { [placeholderLayer] in
+        // 预备区里的封面和头像在露出之前直接就位，避免滚动中为看不到的图片提交动画。
+        let visible = animated && view.window != nil && !view.visibleRect.isEmpty
+        let fades = fade.fadeIn(imageLayer, animated: visible) { [placeholderLayer] in
             placeholderLayer.isHidden = true
         }
         if fades {

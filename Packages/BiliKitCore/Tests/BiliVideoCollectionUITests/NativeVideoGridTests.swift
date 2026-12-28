@@ -369,69 +369,57 @@ struct NativeVideoGridTests {
         #expect(firstCard.minY >= host.frame.maxY, "\(harness.diagnostics)")
     }
 
-    /// 预备区域是视野上下各 `preparedViewportMultiple` 屏，夹在内容范围内；某一侧余量少于
-    /// `preparedRefreshViewportMultiple` 屏时才刷新，已到内容边缘的一侧不算不足。
+    /// 优先准备滚动方向的卡片，保留折返余量，临近首尾时不重复索取超出内容范围的区域。
     @Test
-    func preparedContentKeepsAMarginAroundTheVisibleRect() {
+    func preparedContentFollowsScrollingAndResetsOnResize() {
         let bounds = NSRect(x: 0, y: 0, width: 1_000, height: 20_000)
         let visible = NSRect(x: 0, y: 8_000, width: 1_000, height: 800)
-        let margin = visible.height * CardGridGeometry.preparedViewportMultiple
-        let slack = visible.height * CardGridGeometry.preparedRefreshViewportMultiple
-        let target = visible.insetBy(dx: 0, dy: -margin)
+        var preparation = NativeGridPreparation()
+        preparation.observe(visible)
+        let start = preparation.target(visible: visible, bounds: bounds)
+        #expect(start.contains(visible))
+        #expect(preparation.needsRefresh(prepared: .zero, visible: visible, bounds: bounds))
+        #expect(!preparation.needsRefresh(prepared: start, visible: visible, bounds: bounds))
 
+        let reading = visible.offsetBy(dx: 0, dy: 20)
+        preparation.observe(reading)
+        let nearby = preparation.target(visible: reading, bounds: bounds)
+        #expect(nearby.maxY - reading.maxY > reading.minY - nearby.minY)
         #expect(
-            CardGridGeometry.preparedContentRect(visible: visible, bounds: bounds) == target
-        )
-        let atTop = NSRect(x: 0, y: 0, width: 1_000, height: 800)
-        #expect(
-            CardGridGeometry.preparedContentRect(visible: atTop, bounds: bounds)
-                == NSRect(x: 0, y: 0, width: 1_000, height: atTop.height + margin)
-        )
-        #expect(
-            !CardGridGeometry.needsPreparedContentRefresh(
-                prepared: target,
-                visible: visible,
+            !preparation.needsRefresh(
+                prepared: nearby,
+                visible: reading.offsetBy(dx: 0, dy: 20),
                 bounds: bounds
             )
         )
-        var shortBelow = target
-        shortBelow.size.height = visible.maxY + slack - 1 - target.minY
-        #expect(
-            CardGridGeometry.needsPreparedContentRefresh(
-                prepared: shortBelow,
-                visible: visible,
-                bounds: bounds
-            )
-        )
-        var shortAbove = target
-        shortAbove.origin.y = visible.minY - slack + 1
-        shortAbove.size.height = target.maxY - shortAbove.minY
-        #expect(
-            CardGridGeometry.needsPreparedContentRefresh(
-                prepared: shortAbove,
-                visible: visible,
-                bounds: bounds
-            )
-        )
-        #expect(
-            CardGridGeometry.needsPreparedContentRefresh(
-                prepared: .zero,
-                visible: visible,
-                bounds: bounds
-            )
-        )
-        // 视野已到内容底部：下方没有可准备的内容，不算余量不足。
-        let bottom = NSRect(x: 0, y: bounds.maxY - 800, width: 1_000, height: 800)
-        #expect(
-            !CardGridGeometry.needsPreparedContentRefresh(
-                prepared: CardGridGeometry.preparedContentRect(
-                    visible: bottom,
-                    bounds: bounds
-                ),
-                visible: bottom,
-                bounds: bounds
-            )
-        )
+        let lower = visible.offsetBy(dx: 0, dy: 100)
+        preparation.observe(lower)
+        preparation.observe(lower)
+        let forward = preparation.target(visible: lower, bounds: bounds)
+        #expect(forward.maxY - lower.maxY > nearby.maxY - reading.maxY)
+        #expect(preparation.needsRefresh(prepared: start, visible: lower, bounds: bounds))
+        #expect(forward.minY < lower.minY)
+        #expect(forward.maxY - lower.maxY > lower.minY - forward.minY)
+        #expect(!preparation.needsRefresh(prepared: forward, visible: lower, bounds: bounds))
+        let further = lower.offsetBy(dx: 0, dy: lower.height)
+        #expect(preparation.needsRefresh(prepared: forward, visible: further, bounds: bounds))
+
+        preparation.observe(visible)
+        let reverse = preparation.target(visible: visible, bounds: bounds)
+        #expect(preparation.needsRefresh(prepared: forward, visible: visible, bounds: bounds))
+        #expect(visible.minY - reverse.minY > reverse.maxY - visible.maxY)
+        #expect(reverse.height == forward.height)
+        let resized = visible.insetBy(dx: 20, dy: 0)
+        preparation.observe(resized)
+        #expect(preparation.target(visible: resized, bounds: bounds).height == start.height)
+
+        for y in [bounds.minY, bounds.maxY - visible.height] {
+            let edge = NSRect(x: 0, y: y, width: visible.width, height: visible.height)
+            preparation.observe(edge)
+            let clipped = preparation.target(visible: edge, bounds: bounds)
+            #expect(bounds.contains(clipped) && clipped.contains(edge))
+            #expect(!preparation.needsRefresh(prepared: clipped, visible: edge, bounds: bounds))
+        }
     }
 
     @Test

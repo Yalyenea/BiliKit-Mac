@@ -57,20 +57,25 @@ package struct NativeVideoGridUpdatePlan: Equatable {
         updatedContents: [String: Content]
     ) {
         identityChanged = previousIDs != updatedIDs
-        let previousSet = Set(previousIDs)
-        let updatedSet = Set(updatedIDs)
+        // 卡片内容按唯一 ID 建索引，直接复用字典的键，避免每次视图更新重新构造两份集合。
+        let previousSet = previousContents.keys
+        let updatedSet = updatedContents.keys
+        var changes: Set<String> = []
+        for (id, card) in updatedContents {
+            if let previous = previousContents[id], previous != card { changes.insert(id) }
+        }
+        changedExistingIDs = changes
+        guard identityChanged else {
+            insertedIDs = []
+            removedIDs = []
+            isStrictTailAppend = false
+            successorsOfRemovedIDs = [:]
+            return
+        }
         insertedIDs = updatedIDs.filter { !previousSet.contains($0) }
         removedIDs = previousIDs.filter { !updatedSet.contains($0) }
-        changedExistingIDs = Set(
-            updatedIDs.filter {
-                previousSet.contains($0) && previousContents[$0] != updatedContents[$0]
-            }
-        )
         isStrictTailAppend =
-            updatedIDs.count > previousIDs.count
-            && Array(updatedIDs.prefix(previousIDs.count)) == previousIDs
-            && removedIDs.isEmpty
-            && insertedIDs == Array(updatedIDs.dropFirst(previousIDs.count))
+            updatedIDs.count > previousIDs.count && updatedIDs.starts(with: previousIDs)
         var successors: [String: String] = [:]
         if insertedIDs.isEmpty, updatedIDs == previousIDs.filter({ updatedSet.contains($0) }) {
             var next: String?
