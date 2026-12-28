@@ -79,9 +79,11 @@ struct DanmakuSegmentCache: Sendable {
         for snapshot: PlaybackTimelineSnapshot
     ) -> [Int] {
         guard snapshot.identity == identity else { return [] }
+        // 首次加载时通常还没有时长。当前段和接缝前一段照常取，等就绪后再判断短视频是否有下一段。
         return Self.desiredSegmentIndices(
             at: snapshot.positionSeconds,
-            duration: snapshot.durationSeconds
+            duration: snapshot.durationSeconds,
+            prefetchWithoutDuration: snapshot.state != .loading
         )
     }
 
@@ -89,7 +91,11 @@ struct DanmakuSegmentCache: Sendable {
     ///
     /// 当前分段在前，开头 `previousSegmentLookbackSeconds` 之内加上一分段，未到结尾时加下一分段。请求（按
     /// 快照）与淘汰保护（快照与显示时间两边）共用这一个判断。
-    static func desiredSegmentIndices(at position: Double, duration: Double?) -> [Int] {
+    private static func desiredSegmentIndices(
+        at position: Double,
+        duration: Double?,
+        prefetchWithoutDuration: Bool = true
+    ) -> [Int] {
         let current = segmentIndex(at: position)
         var indices = [current]
         let previous = current - 1
@@ -99,7 +105,8 @@ struct DanmakuSegmentCache: Sendable {
         }
         let next = current + 1
         if next <= DanmakuSegmentUseCase.maximumSegmentIndex,
-            duration.map({ Double(current) * segmentDurationSeconds < $0 }) ?? true
+            duration.map({ Double(current) * segmentDurationSeconds < $0 })
+                ?? prefetchWithoutDuration
         {
             indices.append(next)
         }

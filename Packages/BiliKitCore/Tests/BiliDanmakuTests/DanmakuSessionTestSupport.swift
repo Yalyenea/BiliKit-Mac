@@ -207,6 +207,7 @@ final class SessionTimeline: PlaybackTimelineProviding {
         [(count: Int, continuation: CheckedContinuation<Void, Never>)] = []
 
     var currentTimelineSnapshot: PlaybackTimelineSnapshot { snapshot }
+    var isSubscribed: Bool { !continuations.isEmpty || !observers.isEmpty }
 
     func timelineUpdates() -> AsyncStream<PlaybackTimelineSnapshot> {
         let id = UUID()

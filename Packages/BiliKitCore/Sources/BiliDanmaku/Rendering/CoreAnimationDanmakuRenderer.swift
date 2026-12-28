@@ -315,9 +315,9 @@ public final class CoreAnimationDanmakuRenderer:
         commandCardLayers.updateSurface(size: surfaceSize, backingScale: self.backingScale)
     }
 
-    /// 会话结束：取消在途准备并清屏，互动弹幕卡片一并移除。
+    /// 会话结束时释放纹理与互动卡片，避免常驻的窗口播放器留住上一条视频的像素。
     public func stop() {
-        preparationOwner.cancelAllPreparations()
+        preparationOwner.reset()
         removeAllEntries()
         commandCardLayers.setCards([], reducesMotion: false)
     }

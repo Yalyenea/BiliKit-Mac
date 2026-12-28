@@ -6,7 +6,7 @@ import Testing
 @testable import BiliDanmaku
 
 /// 固定弹幕会话的分段加载契约：并发上限与位置决定请求哪些分段，结果写回缓存，远跳时落点分段只请求一次、
-/// 屏上那边的分段在显示时间跟过去之前不被淘汰，失败与认证失效在一次会话内只处理一次。
+/// 屏上那边的分段在显示时间跟过去之前不被淘汰，关闭后停止读取，重开时按当前位置加载，失败与认证失效在一次会话内只处理一次。
 ///
 /// 会话本身不可观察，测试只经产品出口判断：repository 收到的请求、presentation sink 收到的更新与
 /// 认证失效回调。
@@ -22,6 +22,39 @@ struct DanmakuSessionTests {
     nonisolated private static let threeSegmentPosition = 365.0
     /// 同样在分段开头，想要第 3、2、4 段；第 1～3 段都已请求后，第 4 段被请求说明其中至多一段仍在加载。
     nonisolated private static let laterThreeSegmentPosition = 725.0
+
+    @Test
+    func disabledPlaybackWaitsForEnableAndResumesAtTheCurrentPosition() async throws {
+        let identity = PlaybackItemIdentity(bvid: "BV1DanmakuFixture", cid: 1)
+        let repository = StubDanmakuRepository(.holdUntilReleased)
+        let (session, timeline, sink) = makeDanmakuSession(repository: repository)
+        session.setEnabled(false)
+        session.start(for: identity)
+        timeline.publish(snapshot(identity: identity, position: 0, generation: 1))
+        try #require(!timeline.isSubscribed)
+        session.setEnabled(true)
+        try await repository.waitForRequestCount(2, identity: identity)
+        session.setEnabled(false)
+        try await repository.waitForCancellationCount(2, identity: identity)
+        await timeline.waitForSubscriberCount(0)
+
+        // 关闭期间拖到第 4 段并暂停。重新开启后没有下一拍，必须用订阅时的当前位置。
+        let paused = snapshot(
+            identity: identity,
+            position: 1_200,
+            generation: 2,
+            rate: 0,
+            state: .paused
+        )
+        timeline.publish(paused)
+        session.setEnabled(true)
+        await repository.releaseAll()
+        try await sink.waitForUpdates { sink.segmentDeliveries.last?.segments.count == 2 }
+        #expect(sink.snapshots.last == paused)
+        #expect(await repository.requestedIndices(for: identity).sorted() == [1, 2, 4, 5])
+        #expect(sink.segmentDeliveries.last?.segments.keys.sorted() == [4, 5])
+        session.stop()
+    }
 
     /// 会话同时最多加载两段，按位置先要当前分段：在分段开头一条弹幕的最长时长之内先要当前与上一分段，
     /// 之后要当前与下一分段。

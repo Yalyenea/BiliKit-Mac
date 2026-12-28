@@ -5,13 +5,13 @@ import Foundation
 /// 弹幕数据、时间线订阅、分段与互动弹幕加载和 presentation 的会话 owner。
 ///
 /// 同时最多加载两个 segment；失败的 segment 在当前 identity 内不再重试（被 412 间歇风控时的一次
-/// 延迟重试在 API 客户端内完成，等待期间占用加载名额）。generation 阻止切视频或 stop 后的迟到结果
+/// 延迟重试在 API 客户端内完成，等待期间占用加载名额）。generation 阻止关闭弹幕、切视频或 stop 后的迟到结果
 /// 写回。`stop` 必须取消所有任务（含等待中的重试）并清空分段缓存与 presentation。
 ///
-/// 拥有时间线订阅 Task、各分段的加载 Task、互动弹幕的加载 Task、分段缓存与互动弹幕，取消点是 `stop`（换视频时由
-/// `start` 先调用）与 `deinit`；`stop` 先停止 presentation，再递增 generation、取消任务、清空缓存。
+/// 拥有时间线订阅、各分段与互动弹幕的加载任务。关闭弹幕时退订、取消读取，保留本视频已有的数据与失败记录。
+/// 换视频时由 `start` 先调用 `stop`，停止呈现、取消任务并清空缓存。释放时取消剩余任务。
 ///
-/// 互动弹幕在 `start` 时读一次，失败不重试、只让互动弹幕缺席。其中的 UP 主弹幕按时间并入对应分段再交给呈现端，
+/// 互动弹幕在当前视频首次开启弹幕时读一次，失败不重试、只让互动弹幕缺席。其中的 UP 主弹幕按时间并入对应分段再交给呈现端，
 /// 与分段弹幕一起排车道；卡片单独交给呈现端。只弱引用
 /// presentation sink：呈现控制器由 App 的窗口组装持有。
 ///
@@ -36,20 +36,20 @@ public final class DanmakuSession: DanmakuSessionControlling {
     private var presentationEnabled = true
     private var presentationFilter = DanmakuFilter()
     private var identity: PlaybackItemIdentity?
-    /// `start` 与 `stop` 时递增；分段与互动弹幕的加载 Task 带上发起时的值，返回后比对，不等就丢弃分段、
+    /// 关闭弹幕和停止会话时递增；分段与互动弹幕的加载 Task 带上发起时的值，返回后比对，不等就丢弃分段、
     /// 互动弹幕、失败记录与账户复核报告。
     private var generation = 0
-    /// 订阅时间线的 Task；弱引用 self，`stop` 与 `deinit` 时取消。
+    /// 仅在开启弹幕时订阅，弱引用 self。
     private var timelineTask: Task<Void, Never>?
-    /// 按分段号的加载 Task；完成或失败时由 Task 自己移除，`stop` 与 `deinit` 时取消。
+    /// 按分段号的加载 Task，完成或失败时由 Task 自己移除。
     private var loadTasks: [Int: Task<Void, Never>] = [:]
     /// 当前 identity 内失败过的分段，不再请求；`stop` 时清空。
     private var failedSegmentIndices: Set<Int> = []
-    /// 当前 identity 的互动弹幕；读到之前与 `stop` 后为空。
-    private var commands = DanmakuCommands.empty
+    /// nil 表示尚未读完（包括关闭时取消），失败记作空结果，重开时不重复请求。
+    private var commands: DanmakuCommands?
     /// 当前 identity 里本窗口发出成功的弹幕（`presentOwnDanmaku`），与 UP 主弹幕一样按时间并入分段；`stop` 时清空。
     private var ownEvents: [DanmakuEvent] = []
-    /// 读取互动弹幕的 Task；完成时自己置空，`stop` 与 `deinit` 时取消。
+    /// 读取互动弹幕的 Task，完成时自己置空。
     private var commandTask: Task<Void, Never>?
     /// 同一会话只报告一次需要复核账户，`stop` 时重置。
     private var authenticationInvalidationReported = false
@@ -77,10 +77,14 @@ public final class DanmakuSession: DanmakuSessionControlling {
     public func start(for identity: PlaybackItemIdentity) {
         guard self.identity != identity else { return }
         stop()
-        generation &+= 1
         self.identity = identity
         segmentCache.begin(for: identity)
-        loadCommands(identity: identity, generation: generation)
+        if presentationEnabled { resumeLoading(for: identity) }
+    }
+
+    private func resumeLoading(for identity: PlaybackItemIdentity) {
+        if commands == nil { loadCommands(identity: identity, generation: generation) }
+        // 新订阅先收到当前位置，关闭期间即使拖动后保持暂停也能加载正确的分段。
         let updates = timeline.timelineUpdates()
         timelineTask = Task { [weak self] in
             for await snapshot in updates {
@@ -100,6 +104,12 @@ public final class DanmakuSession: DanmakuSessionControlling {
         guard presentationEnabled != enabled else { return }
         presentationEnabled = enabled
         presentationSink?.setEnabled(enabled)
+        guard let identity else { return }
+        if enabled {
+            resumeLoading(for: identity)
+        } else {
+            cancelLoading()
+        }
     }
 
     public func setModeVisibility(
@@ -145,21 +155,25 @@ public final class DanmakuSession: DanmakuSessionControlling {
     /// 幂等结束整个会话，而不只是隐藏弹幕图层。
     public func stop() {
         presentationSink?.stopPresentation()
+        cancelLoading()
+        commands = nil
+        ownEvents.removeAll(keepingCapacity: false)
+        failedSegmentIndices.removeAll(keepingCapacity: false)
+        authenticationInvalidationReported = false
+        identity = nil
+        segmentCache.reset()
+    }
+
+    private func cancelLoading() {
         generation &+= 1
         timelineTask?.cancel()
         timelineTask = nil
         commandTask?.cancel()
         commandTask = nil
-        commands = .empty
-        ownEvents.removeAll(keepingCapacity: false)
         for task in loadTasks.values {
             task.cancel()
         }
         loadTasks.removeAll(keepingCapacity: false)
-        failedSegmentIndices.removeAll(keepingCapacity: false)
-        authenticationInvalidationReported = false
-        identity = nil
-        segmentCache.reset()
     }
 
     public func presentOwnDanmaku(_ event: DanmakuEvent, for identity: PlaybackItemIdentity) {
@@ -273,6 +287,7 @@ public final class DanmakuSession: DanmakuSessionControlling {
             } catch {
                 guard let self, self.generation == requestGeneration else { return }
                 self.commandTask = nil
+                self.commands = .empty
                 self.reportAuthenticationInvalidationIfNeeded(error)
             }
         }
@@ -288,9 +303,10 @@ public final class DanmakuSession: DanmakuSessionControlling {
     /// 且仍带“自己发的”标记（边框、不参与重复合并），不会因为重读变成普通弹幕。
     private func presentationSegments() -> [Int: [DanmakuEvent]] {
         let segments = segmentCache.segments
-        guard !commands.uploaderEvents.isEmpty || !ownEvents.isEmpty else { return segments }
+        let uploaderEvents = commands?.uploaderEvents ?? []
+        guard !uploaderEvents.isEmpty || !ownEvents.isEmpty else { return segments }
         var result = segments
-        for event in commands.uploaderEvents {
+        for event in uploaderEvents {
             result[DanmakuSegmentCache.segmentIndex(at: event.timeSeconds)]?.append(event)
         }
         for event in ownEvents {

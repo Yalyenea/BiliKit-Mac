@@ -73,7 +73,9 @@ public protocol DanmakuSessionControlling: AnyObject {
     func setAuthenticationInvalidationHandler(
         _ handler: @escaping @MainActor () -> Void
     )
+    /// 播放页交接当前身份。关闭弹幕时只登记身份，首次开启再读取。
     func start(for identity: PlaybackItemIdentity)
+    /// 关闭时退订时间线并取消加载，保留当前视频已读数据。重开从当前播放位置继续。
     func setEnabled(_ enabled: Bool)
     func setModeVisibility(
         scrolling: Bool,

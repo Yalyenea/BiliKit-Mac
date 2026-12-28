@@ -15,16 +15,21 @@ struct DanmakuSegmentCacheTests {
 
     @Test(
         arguments: [
-            (5.0, nil, [1, 2]),
-            (365.0, nil, [2, 1, 3]),
-            (450.0, nil, [2, 3]),
-            (725.0, 800.0, [3, 2]),
-            (500.0, 700.0, [2])
-        ] as [(Double, Double?, [Int])]
+            (0.0, nil, .loading, [1]),
+            (365.0, nil, .loading, [2, 1]),
+            (0.0, 60.0, .ready, [1]),
+            (0.0, 600.0, .ready, [1, 2]),
+            (5.0, nil, .playing, [1, 2]),
+            (365.0, nil, .playing, [2, 1, 3]),
+            (450.0, nil, .playing, [2, 3]),
+            (725.0, 800.0, .playing, [3, 2]),
+            (500.0, 700.0, .playing, [2])
+        ] as [(Double, Double?, PlaybackTimelineState, [Int])]
     )
     func desiredSegmentsFollowThePosition(
         position: Double,
         duration: Double?,
+        state: PlaybackTimelineState,
         expected: [Int]
     ) {
         var cache = DanmakuSegmentCache()
@@ -35,7 +40,7 @@ struct DanmakuSegmentCacheTests {
             positionSeconds: position,
             durationSeconds: duration,
             rate: 1,
-            state: .playing,
+            state: state,
             discontinuityGeneration: 1
         )
         #expect(cache.desiredSegmentIndices(for: snapshot) == expected)

@@ -228,17 +228,18 @@ final class DanmakuTexturePreparationOwner {
         }
     }
 
+    /// 渲染会话结束时不再复用本视频的纹理。
+    ///
+    /// 临时清屏和跳转仍通过 `cancelAllPreparations` 保留缓存。
+    func reset() {
+        cancelAllPreparations()
+        cache.removeAll()
+    }
+
     /// 系统内存压力时丢弃缓存与未完成请求；等待中的调用方收到 `.capacity` 拒绝。
     func handleMemoryPressure() {
         let completions = requests.values.map(\.completion)
-        requests.removeAll(keepingCapacity: false)
-        prepared.removeAll(keepingCapacity: false)
-        let operations = inflight.values.map(\.operation)
-        inflight.removeAll(keepingCapacity: false)
-        cache.removeAll()
-        for operation in operations {
-            operation.cancel()
-        }
+        reset()
         for completion in completions {
             completion(.rejected(.capacity))
         }
