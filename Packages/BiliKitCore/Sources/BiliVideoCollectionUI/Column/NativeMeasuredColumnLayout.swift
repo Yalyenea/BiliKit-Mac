@@ -429,6 +429,15 @@ package final class NativeMeasuredColumnLayout<ItemID: Hashable>: NSCollectionVi
 
     private var firstItemY: CGFloat { Self.contentInset + topInset }
 
+    /// 列表永久拆除时由控制器在解绑数据源之前调用。
+    ///
+    /// 系统仍会询问离场画面的布局，不能交出已经不存在的行。
+    package func reset() {
+        entries.removeAll()
+        heightProvider = nil
+        discardPreparedLayout()
+    }
+
     private func discardPreparedLayout() {
         attributes = []
         attributesByIndexPath = [:]

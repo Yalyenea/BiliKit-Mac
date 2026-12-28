@@ -51,7 +51,7 @@ A native Mac app, not a web page in a wrapper: under 10 MB to download and a few
 
 ### A redesigned video page
 
-The player, comments and related videos are on screen together: keep watching while you read the comments, with the next video you want right beside it, no switching back and forth. Once signed in, you can also post comments, reply in threads, and like or dislike comments right there, on posts and articles too.
+The video plays in the main area, with the description, parts and comments on the right and related videos below. Press ⌃⌘I to show or hide the right panel. In a narrow window it floats over the video. Press Esc to dismiss it. Once signed in, you can also post comments, reply in threads, and like or dislike comments right there, on posts and articles too.
 
 Picture and sound adapt to your connection: videos up to 4K play in HEVC at about half the bitrate of AVC for the same quality. Bilibili Premium members also get 8K; HDR and Dolby Vision on displays that support HDR; and Hi-Res Lossless once Lossless Audio is turned on in Settings.
 
@@ -66,7 +66,9 @@ Videos with a Dolby track play real Dolby audio (E-AC-3), not plain AAC stereo. 
 
 ### A real Mac app
 
-One window, one sidebar: Home, Search, Feed, Watch Later, Following (by group) and each of your favorites folders live there, and going back returns you to the list right where you left it; Search switches between All, Video, Shows & Movies, Articles, and Users. Shows & Movies has a poster catalog and a native player with an episode picker and previous and next episode controls. Videos, posts, reposts and articles from the people you follow line up in Feed, and articles open as a readable long-form page right in the window. While watching, you can open an uploader's full channel from the preview, switch between their Videos and Posts, and step back, page by page, to the video you started from. Right-click menus, keyboard shortcuts, Picture in Picture, media keys and Control Center work the way they do on a Mac; your sign-in information stays in the keychain, and the interface follows your system language (Simplified Chinese, Traditional Chinese, English and Japanese).
+Choose Top Bar or Sidebar under Settings → General → Navigation Position, or click the sidebar button at the top left. Top Bar puts the main sections in the window title bar. The Library menu at the top right gives you access to Watch Later, history, following groups and favorites folders. Switching layouts keeps the video playing and preserves your place in the comments.
+
+Search switches between All, Video, Shows & Movies, Articles, and Users. Shows & Movies has a poster catalog and a native player with an episode picker and previous and next episode controls. Videos, posts, reposts and articles from the people you follow line up in Feed, and articles open as a readable long-form page right in the window. While watching, you can open an uploader's full channel from the preview, switch between their Videos and Posts, and step back, page by page, to the video you started from. Right-click menus, keyboard shortcuts, Picture in Picture, media keys and Control Center work the way they do on a Mac; your sign-in information stays in the keychain, and the interface follows your system language (Simplified Chinese, Traditional Chinese, English and Japanese).
 
 ### Compared with the website and the official client
 
@@ -135,9 +137,9 @@ Apart from the update feed used to check for updates, BiliKit has no servers of 
 </details>
 
 <details>
-<summary>Will it support downloads, live streams or multiple accounts?</summary>
+<summary>Where can I watch live streams? Are downloads or multiple accounts supported?</summary>
 
-No. None of these are planned; BiliKit only aims to do one thing well: watching videos. See the [roadmap](docs/ROADMAP.md) (in Chinese) for other plans.
+Sign in and go to Feed → Followed Streams. Select someone you follow who is live to watch in the same window. Switch channels in the right panel. Only public streams made available by Bilibili are supported. Downloads and multiple accounts are outside the current [roadmap](docs/ROADMAP.md) (in Chinese).
 </details>
 
 <details>

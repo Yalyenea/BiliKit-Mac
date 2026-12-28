@@ -163,6 +163,8 @@ struct DynamicFeedRepositoryStub: DynamicFeedRepository {
         return DynamicFeedRemotePage(items: [], rowCount: 0, nextOffset: nil)
     }
 
+    func followedLiveRooms() async throws -> [FollowedLiveRoom] { [] }
+
     func unreadCount() async throws -> Int {
         if let error { throw error }
         return 0

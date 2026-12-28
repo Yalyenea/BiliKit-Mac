@@ -141,10 +141,6 @@ final class NativePlaybackSidebarController: NSObject, NSCollectionViewDelegate 
         rootView.viewportSizeDidChange = { [weak self] size in
             self?.viewportSizeDidChange(size)
         }
-        rootView.scrollView.onContentInsetsChange = { [weak self] oldInsets, newInsets in
-            guard let self, !self.isTornDown else { return }
-            self.rootView.scrollView.preserveLogicalVerticalOffset(from: oldInsets, to: newInsets)
-        }
     }
 
     func update(
@@ -239,12 +235,12 @@ final class NativePlaybackSidebarController: NSObject, NSCollectionViewDelegate 
         pendingThreadAlignment = nil
         releaseCollectionFirstResponder()
         rootView.viewportSizeDidChange = nil
-        rootView.scrollView.onContentInsetsChange = nil
         observers.removeAll()
         for item in collectionView.visibleItems() {
             (item as? NativePlaybackSidebarUploaderItem)?.releaseOffscreenResources()
             (item as? NativePlaybackCommentThreadItem)?.releaseOffscreenResources()
         }
+        layout.reset()
         dataSource = nil
         itemIDs.removeAll()
         commentThreadsByItemID.removeAll(keepingCapacity: false)

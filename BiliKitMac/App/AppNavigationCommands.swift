@@ -22,7 +22,7 @@ extension FocusedValues {
     @Entry var appNavigation: AppNavigationMenuTarget?
 }
 
-/// 菜单栏的「前往」菜单：搜索 B 站（⌘K）与工具栏返回控件对应的两个导航动作。
+/// 「显示」菜单的导航位置，以及「前往」菜单里的搜索与返回动作。
 ///
 /// 只读取前面那个窗口交出的协调器（`AppNavigationMenuTarget`）；没有窗口或不能动作时菜单项灰着。评论图片预览面板、
 /// sheet 在前时没有交出的值，菜单项灰着；在文本框里输入时 ⌘[ 同样返回（与浏览器一致），评论与弹幕的草稿归窗口，不随
@@ -31,6 +31,9 @@ struct AppNavigationCommands: Commands {
     @FocusedValue(\.appNavigation) private var target
 
     var body: some Commands {
+        CommandGroup(before: .toolbar) {
+            AppNavigationPlacementPicker().pickerStyle(.menu)
+        }
         CommandMenu("前往") {
             Button("搜索 B 站") { target?.search() }
                 .keyboardShortcut("k", modifiers: .command)

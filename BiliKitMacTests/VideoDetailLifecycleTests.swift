@@ -15,9 +15,58 @@ import Testing
 
 /// 播放页挂进真实窗口后的生命周期：播放失败停止弹幕、重试重新开始，返回取消在途的名片请求。
 ///
-/// 只有解析出的账户边界才关闭播放；凭据失效触发复核并关闭播放；评论按 aid 激活、返回时清空。
+/// 关注直播沿用返回与换台生命周期，结束事件只作用于对应房间。只有解析出的账户边界才关闭播放；凭据失效触发复核并关闭播放；评论按 aid 激活、返回时清空。
 @Suite(.serialized, .timeLimit(.minutes(1)))
 struct VideoDetailLifecycleTests {
+    @Test
+    @MainActor
+    func switchingLiveRoomsKeepsOnePageAndIgnoresOldEndEvents() async throws {
+        let player = RecordingPlayback()
+        let unavailable = try #require(URL(string: "https://slow.bilivideo.com/live.m3u8"))
+        player.unavailableLiveRoutes = [unavailable]
+        let repository = LiveStreamRepositoryStub { room in
+            let url = try #require(URL(string: "https://edge.bilivideo.com/\(room.id).m3u8"))
+            return .streams([LiveHLSStream(playlist: unavailable), LiveHLSStream(playlist: url)])
+        }
+        let owner = WindowComposition(
+            process: makeTestProcess(),
+            adapters: makeTestAdapters(liveStreams: repository, playback: player)
+        )
+        defer { owner.close() }
+        let navigation = owner.navigationCoordinator
+        navigation.selectedTab = .dynamic
+        let first = try #require(FollowedLiveRoom(roomID: 1, name: "海边", title: "", avatarURL: nil))
+        let second = try #require(
+            FollowedLiveRoom(roomID: 2, name: "山间", title: "", avatarURL: nil)
+        )
+
+        navigation.openPlayback(PlaybackSelectionIntent(liveRoom: first))
+        await waitForObservedState { owner.livePlayback.phase == .playing }
+        #expect(player.displayedLiveStream?.playlist.path == "/1.m3u8")
+        let previous = try #require(player.liveEndHandlers.first)
+        navigation.openPlayback(PlaybackSelectionIntent(liveRoom: second))
+        await waitForObservedState { owner.livePlayback.phase == .playing }
+        previous(.ended)
+        #expect(owner.livePlayback.room == second)
+        #expect(player.displayedLiveStream?.playlist.path == "/2.m3u8")
+        #expect(owner.livePlayback.phase == .playing)
+        #expect(navigation.contextPanel == .live)
+        #expect(navigation.history.count == 1)
+        #expect(owner.videoModel.presentedPlaybackIdentity == nil)
+        #expect(player.loadedIdentities.isEmpty)
+
+        let current = try #require(player.liveEndHandlers.last)
+        current(.interrupted)
+        #expect(owner.livePlayback.phase == .interrupted)
+        navigation.retryPlayback()
+        await waitForObservedState { owner.livePlayback.phase == .playing }
+        navigation.navigateBack()
+        await waitForObservedState { owner.livePlayback.room == nil }
+        #expect(navigation.selectedTab == .dynamic)
+        #expect(!navigation.canGoBack)
+        #expect(!player.isLiveStreamPlaying)
+    }
+
     @Test(.timeLimit(.minutes(1)))
     @MainActor
     func playbackFailureStopsPresentationAndRetryStartsItAgain() async {

@@ -116,7 +116,7 @@ struct VideoEngagementControls: View {
             Image(systemName: systemImage)
                 .foregroundStyle(isActive ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
         }
-        .labelStyle(.titleAndIcon)
+        .adaptiveToolbarLabel()
     }
 
     /// 读屏的值：做过时的状态与计数，都没有时为空。

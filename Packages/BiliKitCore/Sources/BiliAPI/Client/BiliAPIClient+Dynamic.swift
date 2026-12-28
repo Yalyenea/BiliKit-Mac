@@ -2,10 +2,10 @@ import BiliApplication
 import BiliModels
 import Foundation
 
-/// 关注动态流、空间动态、新动态数与按 ID 读单条动态：都只按账户读取，本地无凭据时直接失败（动态流匿名请求一律
+/// 关注动态流、空间动态、关注开播名单、新动态数与按 ID 读单条动态：都只按账户读取，本地无凭据时直接失败（动态流匿名请求一律
 /// -101，空间动态匿名请求返回空列表，见 SECURITY-MODEL §3）。
 ///
-/// 都不签 WBI：网页端如此，实测不签也能读。
+/// 动态相关请求跟随网页端，不添加 WBI 签名。
 extension BiliAPIClient {
     /// 列表的 `features`：照抄网页端新版。
     ///
@@ -57,6 +57,16 @@ extension BiliAPIClient {
             access: .accountRead(missingCredential: .fail)
         )
         return try payload.page()
+    }
+
+    /// 动态页的开播名单属于当前账户，缺少凭据不发请求，不向直播域名转交凭据，见 SECURITY-MODEL §3。
+    func followedLiveRooms() async throws -> [FollowedLiveRoom] {
+        let payload: DynamicPortalPayload = try await get(
+            url: try endpoint(path: BiliAccountReadPath.dynamicPortal),
+            referer: Self.dynamicReferer,
+            access: .accountRead(missingCredential: .fail)
+        )
+        return payload.rooms
     }
 
     /// 上次读取全部动态之后的新动态数。

@@ -5,7 +5,6 @@ import SwiftUI
 /// 标题与数据在工具栏，弹幕设置在工具栏弹出面板，简介、选集与评论在侧栏。真实页面与加载骨架
 /// 共用这一份布局，加载完成时视频与推荐位置不跳动。
 struct PlaybackDetailLayout<Player: View, Related: View>: View {
-    @Environment(\.colorScheme) private var colorScheme
     private let player: Player
     private let related: Related
 
@@ -23,19 +22,7 @@ struct PlaybackDetailLayout<Player: View, Related: View>: View {
             VStack(spacing: layout.sectionSpacing) {
                 player
                     .aspectRatio(PlaybackPageLayout.playerAspectRatio, contentMode: .fit)
-                    // 投影画在播放器下方的同尺寸形状上：播放器是经 NSViewRepresentable 宿主的
-                    // AVPlayerView，直接对它用 `.shadow` 不可靠。画面没有圆角裁切，形状因此也是直角。
-                    .background {
-                        Rectangle()
-                            .fill(.black)
-                            .shadow(
-                                color: .black.opacity(
-                                    PlaybackPageLayout.playerShadowOpacity(colorScheme)
-                                ),
-                                radius: PlaybackPageLayout.playerShadowRadius,
-                                y: PlaybackPageLayout.playerShadowOffsetY
-                            )
-                    }
+                    .background { PlaybackSurfaceBackground() }
                     .padding(.horizontal, layout.shelf.contentInset)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
 
@@ -50,6 +37,21 @@ struct PlaybackDetailLayout<Player: View, Related: View>: View {
         // 骨架与内容共用这套几何，加载阶段切换只在外层交叉淡化，布局内部不参与任何动画：
         // 新建的 AppKit 视图（播放器、推荐横排）否则会从初始 frame 动画到最终位置，看起来像“飞入”。
         .transaction { $0.animation = nil }
+    }
+}
+
+/// 视频、番剧与直播共用的黑色衬底，在宿主下方绘制阴影，避免裁切 AVPlayerView 原生控制条。
+struct PlaybackSurfaceBackground: View {
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        Rectangle()
+            .fill(.black)
+            .shadow(
+                color: .black.opacity(PlaybackPageLayout.playerShadowOpacity(colorScheme)),
+                radius: PlaybackPageLayout.playerShadowRadius,
+                y: PlaybackPageLayout.playerShadowOffsetY
+            )
     }
 }
 

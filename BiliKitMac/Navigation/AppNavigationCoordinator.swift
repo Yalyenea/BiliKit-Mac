@@ -5,23 +5,6 @@ import BiliVideoDetailFeature
 import Foundation
 import Observation
 
-/// 侧栏的平级来源，也是来源描述（`AppSourceDescriptor`）的 id；case 的声明顺序就是同一侧栏分组内的顺序，
-/// 分组之间的顺序由 `AppSourceGroup` 固定。
-enum AppTab: Hashable, CaseIterable {
-    case search
-    case home
-    case popular
-    case program
-    /// 动态：关注的人的视频投稿；在顶部无标题的一组里，但只按账户读取，未登录时是登录门槛。
-    case dynamic
-    case watchLater
-    case history
-    /// 关注：侧栏「关注」组里「全部关注」与每个分组一行（`AppSidebarSelection.item`），选中的行记在关注会话里。
-    case follows
-    /// 收藏夹：侧栏「收藏夹」组里每个收藏夹一行（`AppSidebarSelection.item`），选中的收藏夹记在收藏夹模型里。
-    case favorites
-}
-
 /// 进出页面时页面切换的方向，供视图层选择转场；同类替换、换来源、登出与关窗不转场。
 ///
 /// 移动的总是历史里的页（压一层时是压进来的新栈顶，弹出时是弹出去的旧栈顶），根页从不移动；历史页都铺不透明底色，
@@ -31,9 +14,9 @@ enum AppPageTransition {
     case pop
 }
 
-/// 右侧历史里一页的内容；来源根页不在历史里。
+/// 主区历史里一页的内容；来源根页不在历史里。
 ///
-/// 播放页与动态详情是内容类页面（侧栏是它的详情），空间页与搜索页是浏览类页面（侧栏是来源导航）。
+/// 播放页与动态详情在右栏提供详情，空间页与搜索页只占主区。全局导航始终独立。
 enum AppDestination: Equatable {
     /// 播放页：选择意图。活视频被新视频取代时，换成带离开时分 P 与秒数的意图，回到这一页时按它重建。
     case playback(PlaybackSelectionIntent)
@@ -54,7 +37,7 @@ struct UploaderSpaceDestination: Equatable {
     var content: UploaderSpaceContent = .videos
 }
 
-/// 右侧历史里的一项。
+/// 主区历史里的一项。
 ///
 /// `id` 在压入时分配，窗口内不重复；同类原地替换只改 `destination`、保留 `id`。活视频按 `id` 绑定在某一项上，
 /// 不按内容查找：同一个视频可以在历史里出现不止一次。
@@ -68,12 +51,12 @@ private struct CoveredPause {
     let position: Double?
 }
 
-/// 协调窗口内的顶层 Tab、右侧历史、播放生命周期副作用与侧栏上下文层。
+/// 协调窗口内的顶层 Tab、主区历史、播放生命周期副作用与侧栏上下文层。
 ///
-/// 拥有右侧的历史栈（`history`，栈顶决定显示什么，空栈是来源根页）、活视频绑定在哪一项（`liveEntryID`）、每种浏览类
+/// 拥有主区的历史栈（`history`，栈顶决定显示什么，空栈是来源根页）、活视频绑定在哪一项（`liveEntryID`）、每种浏览类
 /// 页面那一份活模型属于哪一项（`HistoryPageSlot`）与一次延后的停止；不拥有播放器（经 `AppPlaybackSession`）与转场
 /// （经 `transitionPage`）。
-/// 压一层、原地替换、盖住与恢复的规则见 docs/ARCHITECTURE.md「动线与侧栏上下文层」。侧栏类别、侧栏宽度、右侧页面与评论
+/// 压一层、原地替换、盖住与恢复的规则见 docs/ARCHITECTURE.md「动线与侧栏上下文层」。右栏类别、主区页面与评论
 /// 图片预览看栈顶，评论激活看活视频。切换来源、登出与关窗经 `closePlayback()` 清空历史并立即停止。侧栏上下文层（UP 主
 /// 空间预览）的打开与关闭入口都在这里，是否打开从预览模型的 `owner` 派生；它自己在返回按钮或账户会话切换时关闭，同样
 /// 反映到 `isSidebarContextOpen`。
@@ -86,7 +69,7 @@ final class AppNavigationCoordinator {
             closePlayback()
         }
     }
-    /// 右侧历史，栈顶在末尾；空时在来源根页。
+    /// 主区历史，栈顶在末尾；空时在来源根页。
     ///
     /// 栈一空就清空「刚才看过」：它只属于这一段历史，不论经哪条路回到来源根页（⌂、一路「返回」、换来源、登出、关窗）
     /// 都一起结束。各个回根页的入口因此不各自清空，新增入口也不会漏。
@@ -206,7 +189,7 @@ final class AppNavigationCoordinator {
     ///   - transitionPage: 进出页面的转场。必须同步调用 `change` 恰好一次，转场结束（或没有转场）后调用 `completion`
     ///     恰好一次；`completion` 可以晚于本次调用。
     ///   - transitionSidebarContext: 侧栏上下文层打开（`.push`）与用户关闭（`.pop`）的转场。必须同步调用 `change` 恰好一次。
-    ///   - uploaderSpace: 侧栏上下文层（UP 主空间预览）的模型。上下文层只在内容类页面（播放页、动态详情）上存在，
+    ///   - uploaderSpace: 侧栏上下文层（UP 主空间预览）的模型。从播放页或动态详情的作者与评论打开，
     ///     换页、或从上下文层以外的入口换视频时关闭它。
     ///   - uploaderSpacePage: 整页空间页的模型。
     ///   - searchPage: 压栈搜索页的模型，与侧栏「搜索」的会话与 Browse 模型分开。
@@ -399,6 +382,12 @@ final class AppNavigationCoordinator {
         }
         if let top = history.last, case .playback(let current) = top.destination {
             guard current != intent else { return }
+            // 名单刷新后标题可能变化，重选同一房间不打断正在观看的直播。
+            if case .live(let playing) = current.target, case .live(let next) = intent.target,
+                playing.id == next.id
+            {
+                return
+            }
             rememberRecentlyWatched(replacingWith: intent.bvid)
             rememberResumePoint(excluding: top.id)
             history[history.count - 1].destination = .playback(intent)
@@ -439,7 +428,9 @@ final class AppNavigationCoordinator {
         playback.start(intent)
     }
 
-    /// 工具栏「返回」：弹出栈顶一页，按新的栈顶恢复；在根页时不动作，所以连点只停止一次。
+    /// 弹出栈顶一页，按新的栈顶恢复。
+    ///
+    /// 工具栏经 navigateBack 进入，先处理右栏预览。
     ///
     /// - 回到播放页：是被盖住的活视频就接着它（只恢复盖住暂停的）；不是就按这一项记下的意图重建。
     /// - 离开活视频所在的播放页、回到浏览类页面（空间页、搜索页）或动态详情：下面最近的播放项是同一个视频时按被盖住处理，活视频改绑过去；否则先暂停、
@@ -497,7 +488,7 @@ final class AppNavigationCoordinator {
         }
     }
 
-    /// 「前往 › 返回」（⌘[）：侧栏的 UP 主空间预览开着时先关预览（与预览自己的返回按钮一样），否则同工具栏「返回」。
+    /// 工具栏与「前往 › 返回」（⌘[）先关闭右栏的 UP 主预览，再返回上一页。
     func navigateBack() {
         if isSidebarContextOpen {
             dismissSidebarContext()
@@ -511,11 +502,16 @@ final class AppNavigationCoordinator {
         isSidebarContextOpen || canGoBack
     }
 
-    /// 工具栏 ⌂：清空历史回到来源根页并停止播放。
+    /// 工具栏 ⌂ 和重选来源共用的返回入口。
+    ///
+    /// 清空历史与右栏预览，停止播放。
     ///
     /// 栈顶就是活视频时先暂停、转场后停止（旧页面带着画面离开）；栈顶是浏览类页面时没有画面可留，立即停止。
     func goHome() {
-        guard let top = history.last else { return }
+        guard let top = history.last else {
+            dismissSidebarContext()
+            return
+        }
         let change = {
             self.history.removeAll()
             self.closeSidebarContext()

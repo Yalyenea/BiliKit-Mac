@@ -421,7 +421,7 @@ private final class NativePlaybackSidebarSummaryView: NSView {
     private let separator = NSBox()
     private let textView = NativePlaybackSidebarReadOnlyTextView(
         font: .preferredFont(forTextStyle: .callout),
-        color: .secondaryLabelColor
+        color: .labelColor
     )
     private let toggleButton = NSButton()
     private var text = NativePlaybackSidebarLinkedText(
@@ -522,7 +522,7 @@ private final class NativePlaybackSidebarSummaryView: NSView {
             textView.setText(
                 text,
                 font: NativePlaybackSummaryGeometry.textFont,
-                color: .secondaryLabelColor,
+                color: .labelColor,
                 maximumLines: maximumLines
             )
         }

@@ -10,6 +10,7 @@ import BiliAuthFeature
 import BiliBrowseFeature
 import BiliCommentsUI
 import BiliLibraryFeature
+import BiliUI
 import BiliVideoDetailFeature
 import Combine
 import SwiftUI
@@ -35,6 +36,7 @@ struct AppRootView: View {
             browseModel: browseModel,
             programCatalog: window.programCatalog,
             videoModel: videoModel,
+            livePlayback: window.livePlayback,
             commentsModel: commentsModel,
             danmakuModel: danmakuModel,
             chapterModel: window.chapterModel,
@@ -73,8 +75,8 @@ struct AppRootView: View {
         .task(id: browseActivation) {
             await browseModel.activate(browseActivation)
         }
-        .task(id: commentActivationAID) {
-            await applyCommentActivation(aid: commentActivationAID)
+        .observeWhileMounted(source: window, read: { commentActivationAID }) { aid in
+            applyCommentActivation(aid: aid)
         }
         .onAppear {
             window.synchronizeWatchProgressAccess(historyAccountScope)
@@ -241,7 +243,7 @@ struct AppRootView: View {
         }
     }
 
-    private func applyCommentActivation(aid: Int64?) async {
+    private func applyCommentActivation(aid: Int64?) {
         // 短链属于上一个视频的简介或评论：视频变化时取消在途解析。
         window.commentLinkResolution.cancel()
         guard let aid else {
@@ -249,7 +251,6 @@ struct AppRootView: View {
             return
         }
         commentsModel.activateVideo(aid: aid)
-        await commentsModel.waitForCurrentRootTask()
     }
 
     /// 其他窗口换号后，让本窗口先复核再按进程代次通知来源。

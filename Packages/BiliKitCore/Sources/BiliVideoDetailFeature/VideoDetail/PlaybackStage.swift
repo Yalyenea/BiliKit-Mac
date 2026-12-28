@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// 把正片与当前集信息排成同宽的一组；简介只使用余量，播放器及其生命周期归调用方。
-struct ProgramPlaybackStage: Layout {
+/// 番剧和直播共用的画面与信息栏布局，第三项简介只使用余量，播放器及其生命周期归调用方。
+struct PlaybackStage: Layout {
     private static let regularInset: CGFloat = 24
     private static let compactInset: CGFloat = 12
     private static let compactWidth: CGFloat = 560
@@ -44,7 +44,9 @@ struct ProgramPlaybackStage: Layout {
         }
 
         let playerHeight = width / ratio
-        let top = bounds.minY + inset
+        // 有简介时给正文保留余量；只有画面和信息栏时整组居中，收起右栏后也保持对齐。
+        let freeHeight = max(0, availableHeight - playerHeight - detailsHeight)
+        let top = bounds.minY + inset + (subviews.count == 2 ? freeHeight / 2 : 0)
         let leading = bounds.midX - width / 2
         player.place(
             at: CGPoint(x: leading, y: top),

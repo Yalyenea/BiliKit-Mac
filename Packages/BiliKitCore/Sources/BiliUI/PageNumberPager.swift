@@ -72,7 +72,7 @@ package struct PageNumberPager: View {
         .buttonStyle(.borderless)
         .padding(.horizontal, Geometry.horizontalPadding)
         .padding(.vertical, Geometry.verticalPadding)
-        .modifier(PageNumberPagerBackground())
+        .floatingGlassCapsule()
         .contentShape(Capsule())
         .animation(
             reduceMotion ? nil : .snappy(duration: Geometry.expansionDuration),
@@ -203,16 +203,5 @@ package struct PageNumberPager: View {
         let clamped = min(max(1, page), pageCount)
         guard clamped != currentPage else { return }
         onShowPage(clamped)
-    }
-}
-
-/// 页码条的浮动背景；macOS 26 起用玻璃。
-private struct PageNumberPagerBackground: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(macOS 26.0, *) {
-            content.glassEffect(.regular, in: .capsule)
-        } else {
-            content.background(.regularMaterial, in: Capsule())
-        }
     }
 }

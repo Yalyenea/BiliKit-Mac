@@ -3,44 +3,92 @@ import BiliAuthFeature
 import BiliLibraryFeature
 import SwiftUI
 
-/// 使用系统 Sidebar List 表达窗口内当前可用的平级来源；按 `AppSources` 的分段渲染 `Section`，带标题的组显示
-/// 分段标题，行按段内顺序与描述渲染。
+/// 左侧列表与顶栏共用来源、账号和未读数。
 ///
-/// 选择值是 `AppSidebarSelection`，读写由 `AppShellView` 经 `AppSources` 映射到
-/// 导航协调器。「关注」与「收藏夹」组只在已登录时显示，分别由 Library 的 `FollowGroupSidebarSection`（「全部关注」与每个
-/// 分组一行，tag 为 `.item(.follows, id:)`）与 `FavoriteFolderSidebarSection`（每个收藏夹一行，tag 为
-/// `.item(.favorites, id:)`）渲染，折叠状态由 `AppShellView` 持有；侧栏出现与窗口账户范围变化时让这两组按账户范围对齐
-/// （未解析到已登录不算账户变化，首次读取只能由这里触发）。
+/// 顶栏资料库直接复用侧栏的个人分组和选中规则。
 ///
-/// 底部账号行的头像经窗口图片管线加载（`AccountAvatarImage`），不拥有管线。「动态」行尾是新动态数的系统角标，数值与读取归
-/// `DynamicUnreadPolling`；侧栏出现与账户范围变化时让它对齐一次。
-struct AppNavigationSidebar: View {
-    private static let accountAvatarSize: CGFloat = 28
-    private static let accountSpacing: CGFloat = 10
-    private static let accountHorizontalInset: CGFloat = 16
-    private static let accountVerticalInset: CGFloat = 10
-
-    let sections: [AppSourceSection]
+/// 持有资料库浮层和分组折叠状态，切换导航模式时保留。来源、账号面板和读取会话由窗口持有。
+struct AppSourceNavigation<Detail: View>: View {
+    @AppStorage(AppNavigationPlacement.storageKey) private var navigationPlacement:
+        AppNavigationPlacement = .sidebar
+    @State private var isFollowsExpanded = true
+    @State private var isFavoritesExpanded = true
+    @State private var presentsLibrary = false
+    let navigation: AppNavigationCoordinator
+    let sources: AppSources
     @Binding var selection: AppSidebarSelection
     let favoriteFolderList: FavoriteFolderListModel
-    @Binding var isFavoritesExpanded: Bool
     let followGroupList: FollowGroupListModel
-    @Binding var isFollowsExpanded: Bool
-    /// 在已选中的行上再点一下（行内任何位置）；列表这时不发出选择变化，由 `SidebarReselectDetector` 识别。
-    let onReselect: () -> Void
-    let accountScope: AccountSessionScope
     let accountState: AccountPresentationState
     let imagePipeline: NativeVideoImagePipeline
     let dynamicUnread: DynamicUnreadPolling
     let onPresentAuthentication: () -> Void
 
+    let isSearching: Bool
+    let search: () -> Void
+    @ViewBuilder let detail: () -> Detail
+
     var body: some View {
-        sidebarContent
-            .task(id: accountScope) {
-                favoriteFolderList.synchronize()
-                followGroupList.synchronize()
-                await dynamicUnread.refreshForAccountChange()
+        NavigationSplitView(columnVisibility: columnVisibility) {
+            sidebarContent
+                .background(SidebarWidthRestorer(mode: .browsing))
+                .navigationSplitViewColumnWidth(
+                    min: SidebarColumnMode.browsing.minimumWidth,
+                    ideal: SidebarColumnMode.browsing.idealWidth,
+                    max: SidebarColumnMode.browsing.maximumWidth
+                )
+        } detail: {
+            detail().modifier(
+                AppTopNavigationBar(
+                    isEnabled: navigationPlacement == .top,
+                    sources: sources,
+                    navigation: navigation,
+                    selection: $selection,
+                    unread: dynamicUnread.badgeText,
+                    isSearching: isSearching,
+                    search: search,
+                    actions: topActions
+                )
+            )
+        }
+        .onChange(of: navigationPlacement) { presentsLibrary = false }
+    }
+
+    private var columnVisibility: Binding<NavigationSplitViewVisibility> {
+        Binding(
+            get: { navigationPlacement.visibility },
+            set: { visibility in
+                navigationPlacement = visibility == .detailOnly ? .top : .sidebar
             }
+        )
+    }
+
+    @ViewBuilder
+    private func topActions(includesBrowse: Bool) -> some View {
+        Button {
+            presentsLibrary.toggle()
+        } label: {
+            Label(includesBrowse ? "导航" : "资料库", systemImage: "line.3.horizontal").titleBarIcon()
+        }
+        .help(includesBrowse ? Text("导航") : Text("资料库"))
+        .popover(isPresented: $presentsLibrary, arrowEdge: .bottom) {
+            navigationList(includesBrowse: includesBrowse)
+                .frame(
+                    width: NavigationBarLayout.libraryWidth,
+                    height: includesBrowse ? NavigationBarLayout.libraryHeight : libraryHeight
+                )
+        }
+        Button(action: onPresentAuthentication) {
+            accountAvatar
+        }
+        .accessibilityLabel(accountTitle)
+        .accessibilityHint(accountAccessibilityHint)
+        .help(accountTitle)
+    }
+
+    private var libraryHeight: CGFloat {
+        if case .signedIn = accountState { return NavigationBarLayout.libraryHeight }
+        return NavigationBarLayout.visitorLibraryHeight
     }
 
     /// 账号行钉在侧栏底部；macOS 26 起挂成列表的 `safeAreaBar`，列表从它下方滚过，由系统滚动边缘效果垫底。
@@ -49,21 +97,21 @@ struct AppNavigationSidebar: View {
     @ViewBuilder
     private var sidebarContent: some View {
         if #available(macOS 26, *) {
-            navigationList
+            navigationList(includesBrowse: true)
                 .safeAreaBar(edge: .bottom, spacing: 0) {
                     accountBar
                 }
         } else {
             VStack(spacing: 0) {
-                navigationList
+                navigationList(includesBrowse: true)
                 accountBar
             }
         }
     }
 
-    private var navigationList: some View {
+    private func navigationList(includesBrowse: Bool) -> some View {
         List(selection: selectionBinding) {
-            ForEach(visibleSections) { section in
+            ForEach(visibleSections(includesBrowse: includesBrowse)) { section in
                 switch section.group {
                 case .browse, .library:
                     if let title = section.group.title {
@@ -96,20 +144,23 @@ struct AppNavigationSidebar: View {
                             isExpanded: $isFavoritesExpanded,
                             tag: { AppSidebarSelection.item(.favorites, id: $0) }
                         )
+                        // 占位和可选择的文件夹分开更新。两组同时到达时，在原分段里替换所有行会导致系统列表重入。
+                        .id(favoriteFolderList.loadedValue != nil)
                     }
                 }
             }
         }
         .listStyle(.sidebar)
-        .background(SidebarReselectDetector(onReselect: onReselect))
+        .background(SidebarReselectDetector { activate(selection) })
     }
 
-    /// 未登录（含仍在确认、无法确认）时不显示只在登录后才有行的组。
-    private var visibleSections: [AppSourceSection] {
-        guard case .signedIn = accountState else {
-            return sections.filter { !$0.group.isShownOnlyWhenSignedIn }
+    /// 未登录时不展示账户分组，标题栏已有的发现入口只在其收拢时进入菜单。
+    private func visibleSections(includesBrowse: Bool) -> [AppSourceSection] {
+        sources.sections.filter { section in
+            if !includesBrowse && section.group == .browse { return false }
+            if case .signedIn = accountState { return true }
+            return !section.group.isShownOnlyWhenSignedIn
         }
-        return sections
     }
 
     private func rows(_ sources: [AppSourceDescriptor]) -> some View {
@@ -127,7 +178,7 @@ struct AppNavigationSidebar: View {
     private var accountBar: some View {
         accountButton.overlay(alignment: .top) {
             Divider()
-                .padding(.horizontal, Self.accountHorizontalInset)
+                .padding(.horizontal, NavigationBarLayout.accountHorizontalInset)
         }
     }
 
@@ -135,15 +186,20 @@ struct AppNavigationSidebar: View {
         Binding(
             get: { selection },
             set: { newValue in
-                guard let newValue else { return }
-                selection = newValue
+                guard let newValue, newValue != selection else { return }
+                activate(newValue)
             }
         )
     }
 
+    private func activate(_ destination: AppSidebarSelection) {
+        presentsLibrary = false
+        selection = destination
+    }
+
     private var accountButton: some View {
         Button(action: onPresentAuthentication) {
-            HStack(spacing: Self.accountSpacing) {
+            HStack(spacing: NavigationBarLayout.accountSpacing) {
                 accountAvatar
 
                 Text(accountTitle)
@@ -158,8 +214,8 @@ struct AppNavigationSidebar: View {
                     .foregroundStyle(.secondary)
                     .accessibilityHidden(true)
             }
-            .padding(.horizontal, Self.accountHorizontalInset)
-            .padding(.vertical, Self.accountVerticalInset)
+            .padding(.horizontal, NavigationBarLayout.accountHorizontalInset)
+            .padding(.vertical, NavigationBarLayout.accountVerticalInset)
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
         }
@@ -205,7 +261,10 @@ struct AppNavigationSidebar: View {
                 fallbackAvatar
             }
         }
-        .frame(width: Self.accountAvatarSize, height: Self.accountAvatarSize)
+        .frame(
+            width: NavigationBarLayout.accountAvatarSize,
+            height: NavigationBarLayout.accountAvatarSize
+        )
         .clipShape(Circle())
         .accessibilityHidden(true)
     }

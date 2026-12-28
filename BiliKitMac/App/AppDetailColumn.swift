@@ -1,13 +1,10 @@
 import BiliUI
 import SwiftUI
 
-/// 右侧只渲染历史栈顶：空栈是来源根页，否则是栈顶那一页（播放页、整页空间页、压栈搜索页或动态详情），各页不同时存在。
+/// 主区渲染历史栈顶并持有分页提示的避让高度，导航和写入结果分别由窗口的协调器管理。
 ///
-/// 必须是独立的 View 结构体并在自己的 `body` 里读 coordinator：写在 `NavigationSplitView` 的 detail 闭包里时，
-/// 闭包内读到的 Observable 状态不会让 detail 列刷新。写入结果胶囊与工具栏「返回｜回到「来源名」」只挂在这一层：胶囊
-/// 不随页面替换而消失或重复（读屏不会把同一条结果通告两次）；这组按钮只在不在根页时出现，根页时整个工具栏项不放（理由
-/// 见 docs/ARCHITECTURE.md「播放页布局」）。各页放在 `ZStack` 而不是 `Group` 里：`Group` 把修饰符分发给每个分支，
-/// 换页时挂在这一层的视图会随分支重建。
+/// 在独立的 body 里读导航状态，避免 NavigationSplitView 的 detail 闭包漏掉栈顶变化。ZStack 让工具栏和
+/// 结果提示在翻页时保持挂载，不会重复通告。只有一次返回无法直达来源根页时才额外显示回到来源的按钮。
 struct AppDetailColumn<Root: View, Playback: View, Space: View, Search: View, Dynamic: View>: View {
     let navigationCoordinator: AppNavigationCoordinator
     let accountWrites: AccountWriteCoordinator
@@ -50,21 +47,26 @@ struct AppDetailColumn<Root: View, Playback: View, Space: View, Search: View, Dy
             )
         }
         .toolbar {
-            if navigationCoordinator.canGoBack {
+            if navigationCoordinator.canNavigateBack {
                 ToolbarItem(placement: .navigation) {
                     ControlGroup {
-                        Button(action: navigationCoordinator.goBack) {
+                        Button(action: navigationCoordinator.navigateBack) {
                             Label("返回", systemImage: "chevron.backward")
                         }
                         .help(Text("返回"))
-                        Button(action: navigationCoordinator.goHome) {
-                            Label {
-                                Text(goingBackTo: rootTitle)
-                            } icon: {
-                                Image(systemName: "house")
+                        if navigationCoordinator.history.count > 1
+                            || (navigationCoordinator.isSidebarContextOpen
+                                && navigationCoordinator.canGoBack)
+                        {
+                            Button(action: navigationCoordinator.goHome) {
+                                Label {
+                                    Text(goingBackTo: rootTitle)
+                                } icon: {
+                                    Image(systemName: "house")
+                                }
                             }
+                            .help(Text(goingBackTo: rootTitle))
                         }
-                        .help(Text(goingBackTo: rootTitle))
                     }
                     // 不加这个样式时，控件组会被排到工具栏右侧，而不是标题左边。
                     .controlGroupStyle(.navigation)
@@ -92,5 +94,18 @@ private struct AccountWriteStatusOverlay: View {
             sequence: accountWrites.reportSequence,
             bottomClearance: bottomClearance
         )
+    }
+}
+
+extension View {
+    /// 历史页（播放页、整页空间页、动态详情等）的不透明窗口底色，延伸到工具栏与侧栏下方。
+    ///
+    /// macOS 没有给页面设底色的接口，页面本身透明，所以自铺。换页转场让移动的历史页叠在不动的那一页上滑，也靠这层
+    /// 不透明；新增历史页类型都要铺它（见 ARCHITECTURE「播放页布局」）。
+    func historyPageBackground() -> some View {
+        background {
+            Color(nsColor: .windowBackgroundColor)
+                .ignoresSafeArea()
+        }
     }
 }

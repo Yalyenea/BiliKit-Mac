@@ -7,7 +7,7 @@ import SwiftUI
 /// 把视频准备状态连接到弹幕、分段章节与「正在看」人数的播放 identity 生命周期。
 ///
 /// 详情上下文一旦可用就为同一 BVID/CID 选择弹幕、章节与人数；状态回到 idle/loading/failed 时 identity 变为
-/// `nil`，由 `.task(id:)` 完整 reset 这三者。原生字幕由 AVPlayerEngine 随媒体 load 拥有。
+/// `nil`，三者同步重置。原生字幕由 AVPlayerEngine 随媒体 load 拥有。
 /// 下方横排（相关视频、刚才看过、章节、合集）由本 Feature 直接渲染，App 只注入窗口图片管线（经卡片取图 port）、「刚才看过」
 /// 列表、选择与跳转回调。展示的详情变化时交给
 /// `VideoEngagementModel` 重读互动状态（窗口账户变化由 App 另行交给它）。
@@ -88,7 +88,7 @@ public struct VideoPlaybackView<PlayerContent: View>: View {
             LoadingStateTransition.animation(reduceMotion: reduceMotion),
             value: visualPhase
         )
-        .task(id: playbackIdentity) {
+        .observeWhileMounted(source: model, read: { playbackIdentity }) { playbackIdentity in
             // 换视频或分 P 时收起弹幕输入胶囊：草稿是对着上一个视频写的，不能回车发到这一个上。
             danmakuComposer?.dismiss()
             guard let playbackIdentity else {

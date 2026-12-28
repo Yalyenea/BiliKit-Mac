@@ -9,10 +9,49 @@ import Testing
 ///
 /// 动态页第一页请求工具栏选中的列表种类（默认「全部」），之后按上一页给的 offset 翻页、按动态 ID 去重；条目全被丢掉的一页
 /// 交给用户显式继续，不静默停住；换种类从空列表按新种类的第一页重新加载，旧种类的迟到结果不显示。整页空间页的「动态」只
-/// 请求此刻那个人的空间，换人丢掉上一个人的列表，没有人或页签没打开过时（含复核之后）不请求。
+/// 请求此刻那个人的空间，换人丢掉上一个人的列表，没有人或页签没打开过时（含复核之后）不请求。关注直播面板只在打开时读取。
 @Suite(.timeLimit(.minutes(1)))
 @MainActor
 struct DynamicFeedViewModelTests {
+    @Test
+    func movingFromThePopoverToPlaybackExcludesEndedRoomsUntilRefresh() async throws {
+        let room = try #require(
+            FollowedLiveRoom(roomID: 9, name: "花园", title: "晨光", avatarURL: nil)
+        )
+        let repository = DynamicFeedRepositoryStub(results: []) { [room] }
+        let model = FollowedLiveRoomsModel(useCase: DynamicFeedUseCase(repository: repository))
+        model.load()
+        await waitForObservedState { model.state == .loaded([room]) }
+        model.showSidebar()
+        model.dismissPopover()
+        #expect(!model.isPresented)
+        #expect(model.state == .loaded([room]))
+        model.roomEnded(room)
+        #expect(model.state == .loaded([]))
+        model.load()
+        await waitForObservedState { model.state == .loaded([room]) }
+        model.leaveSidebar()
+        #expect(model.state == .closed)
+    }
+
+    @Test
+    func dismissedLiveRoomsStayClosedWhenRevalidationCompletes() async {
+        let repository = DynamicFeedRepositoryStub(results: []) {
+            throw ContentApplicationError.authenticationInvalid
+        }
+        let model = FollowedLiveRoomsModel(useCase: DynamicFeedUseCase(repository: repository))
+        model.authenticationRevalidationSucceeded()
+        #expect(model.state == .closed)
+
+        model.load()
+        await waitForObservedState { model.revalidation.isAwaiting }
+        model.dismiss()
+        model.authenticationRevalidationSucceeded()
+
+        #expect(model.state == .closed)
+        #expect(!model.revalidation.isAwaiting)
+    }
+
     /// 同一条动态在下一页重复出现只留一条；不同动态里的同一个视频都留下（卡片网格另按 BVID 兜底）。
     @Test
     func pagesTheVideoListByOffsetAndDedupesByDynamicID() async throws {

@@ -6,12 +6,14 @@ import SwiftUI
 
 /// 番剧影视目录；分类及浏览位置归窗口模型，视图把刷新后的回顶与打开作品分别交给网格和窗口。
 public struct ProgramCatalogView: View {
+    @Environment(\.hasTitleBarNavigation) private var hasTitleBarNavigation
     @Environment(\.locale) private var locale
     private let model: ProgramCatalogModel
     private let gridHost: NativeVideoGridHostContext
     private let onOpenProgram: (ProgramReference) -> Void
-    private static let categoryVerticalInset: CGFloat = 10
-    private static let categoryBarSpacing: CGFloat = 12
+    /// 加上刷新、标题和窗口按钮后，较窄的工具栏难以放下所有节目分类，收成保留当前名称的菜单。
+    nonisolated private static let segmentedWidth: CGFloat = 820
+    @State private var usesMenu = false
 
     public init(
         model: ProgramCatalogModel,
@@ -24,55 +26,50 @@ public struct ProgramCatalogView: View {
     }
 
     public var body: some View {
-        VStack(spacing: 0) {
-            categoryBar
-            Divider()
-
-            content
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .overlay(alignment: .top) {
-                    RefreshStatusCapsule(
-                        isRefreshing: model.isRefreshing,
-                        refreshingLabel: text("正在刷新节目"),
-                        errorMessage: model.refreshError.map {
-                            ContentFailureText.message(for: $0, locale: locale)
-                        },
-                        retry: refreshRetry
-                    )
+        content
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay(alignment: .top) {
+                RefreshStatusCapsule(
+                    isRefreshing: model.isRefreshing,
+                    refreshingLabel: text("正在刷新节目"),
+                    errorMessage: model.refreshError.map {
+                        ContentFailureText.message(for: $0, locale: locale)
+                    },
+                    retry: refreshRetry
+                )
+            }
+            .onGeometryChange(for: Bool.self) { geometry in
+                geometry.size.width < Self.segmentedWidth
+            } action: { compact in
+                usesMenu = compact
+            }
+            .toolbar {
+                ToolbarItem(placement: hasTitleBarNavigation ? .primaryAction : .principal) {
+                    Group {
+                        if usesMenu || hasTitleBarNavigation {
+                            categoryPicker.pickerStyle(.menu)
+                        } else {
+                            categoryPicker.pickerStyle(.segmented)
+                        }
+                    }
+                    .labelsHidden()
+                    .help(text("节目分类"))
                 }
-        }
-        .onAppear(perform: model.activate)
-        .onDisappear(perform: model.deactivate)
+                ToolbarItem(placement: .primaryAction) {
+                    Button(action: model.refreshCurrentCategory) {
+                        Label(text("刷新节目"), systemImage: "arrow.clockwise")
+                    }
+                    .disabled(model.isRefreshing || model.phase == .loading || model.phase == .idle)
+                    .help(text("刷新节目"))
+                }
+            }
+            .onAppear(perform: model.activate)
+            .onDisappear(perform: model.deactivate)
     }
 
     private var refreshRetry: (() -> Void)? {
         guard model.refreshError?.isRetryable == true else { return nil }
         return { model.refreshCurrentCategory() }
-    }
-
-    private var categoryBar: some View {
-        HStack(spacing: Self.categoryBarSpacing) {
-            ViewThatFits(in: .horizontal) {
-                categoryPicker
-                    .pickerStyle(.segmented)
-                    .fixedSize()
-                categoryPicker
-                    .pickerStyle(.menu)
-                    .fixedSize()
-            }
-            .labelsHidden()
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            Button(action: model.refreshCurrentCategory) {
-                Label(text("刷新节目"), systemImage: "arrow.clockwise")
-                    .labelStyle(.iconOnly)
-            }
-            .buttonStyle(.borderless)
-            .disabled(model.isRefreshing || model.phase == .loading || model.phase == .idle)
-            .help(text("刷新节目"))
-        }
-        .padding(.horizontal, ProgramPosterGridView.contentInset)
-        .padding(.vertical, Self.categoryVerticalInset)
     }
 
     private var categoryPicker: some View {

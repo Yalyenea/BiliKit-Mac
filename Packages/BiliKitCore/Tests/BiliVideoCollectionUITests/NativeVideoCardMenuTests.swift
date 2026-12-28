@@ -454,9 +454,9 @@ struct NativeVideoCardMenuTests {
         #expect(grid.collectionView.selectionIndexPaths.isEmpty)
     }
 
-    /// 右键路径给出的就是来源的菜单（含禁用状态）；上下文描边只由 `willOpenMenu` 画、`didCloseMenu` 撤。
-    @Test(.timeLimit(.minutes(1))) @MainActor
-    func rightClickMenuIsTheSourceMenuAndRingFollowsOpenAndClose() async throws {
+    /// 右键菜单沿用来源的禁用状态，打开时强调当前卡片，关闭后恢复原有的悬停或空闲外观。
+    @Test(.timeLimit(.minutes(1)), arguments: [false, true]) @MainActor
+    func rightClickMenuIsTheSourceMenuAndRingFollowsOpenAndClose(hovered: Bool) async throws {
         let grid = try await GridHarness(
             cards: [Self.card(id: "BV1Menu0", availability: .available)],
             scrollerStyle: .overlay,
@@ -471,7 +471,14 @@ struct NativeVideoCardMenuTests {
                 )
             }
         )
-        let card = try grid.cardView("BV1Menu0")
+        let view = try grid.cardView("BV1Menu0")
+        let card = try #require(view as? NativeInteractiveCardView)
+        // 未上屏的窗口也会在布局后按系统指针位置更新悬停，显式覆盖两种初始状态。
+        card.setHovered(hovered)
+        let layer = try #require(card.layer)
+        let originalColor = layer.borderColor
+        let originalWidth = layer.borderWidth
+        let accent = NSColor.controlAccentColor.cgColor(for: card.effectiveAppearance)
         let event = try grid.event(.rightMouseDown, [], on: card)
 
         let menu = try #require(grid.collectionView.menu(for: event))
@@ -485,13 +492,16 @@ struct NativeVideoCardMenuTests {
                 ]
         )
         #expect(menu.items.first?.isEnabled == false)
-        #expect(card.layer?.borderWidth == 0)
+        #expect((layer.borderWidth > 0) == hovered)
+        #expect(layer.borderColor != accent)
 
         grid.collectionView.willOpenMenu(menu, with: event)
-        #expect((card.layer?.borderWidth ?? 0) > 0)
+        #expect(layer.borderWidth > 0)
+        #expect(layer.borderColor == accent)
 
         grid.collectionView.didCloseMenu(menu, with: event)
-        #expect(card.layer?.borderWidth == 0)
+        #expect(layer.borderWidth == originalWidth)
+        #expect(layer.borderColor == originalColor)
     }
 
     @MainActor

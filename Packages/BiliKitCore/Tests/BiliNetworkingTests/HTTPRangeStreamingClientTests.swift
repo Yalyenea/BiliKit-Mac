@@ -8,9 +8,41 @@ import Testing
 ///
 /// 请求去掉 Cookie 与 Authorization、只带自己的 Range（见 SECURITY-MODEL §4）；被拒绝的重定向不等 3xx 正文；
 /// 正文长度必须与区间完全一致；只有要求时才拒绝缺少 Content-Length 的响应；下游阻塞时回调串行、正文完整有序；
-/// 取消会停掉上游任务。
+/// 取消会停掉上游任务。直播完整对象不带 Range，缺少长度时也受上限约束。
 @Suite(.serialized, .timeLimit(.minutes(1)))
 struct HTTPRangeStreamingClientTests {
+    @Test(arguments: [true, false])
+    func liveObjectsAreBoundedWithOrWithoutLength(known: Bool) async throws {
+        let url = try #require(URL(string: "https://edge.bilivideo.com/stream.ts"))
+        let events = StreamEventRecorder()
+        let client = makeClient()
+        func read(count: Int) async throws {
+            var headers = ["Content-Type": "video/MP2T"]
+            if known { headers["Content-Length"] = String(count) }
+            StreamingRangeURLProtocol.state.configure(
+                statusCode: 200,
+                headers: headers,
+                chunks: [Data(repeating: 7, count: count)]
+            )
+            try await client.streamObject(
+                from: url,
+                headers: ["Range": "bytes=0-1", "Authorization": "blocked", "Cookie": "blocked"],
+                allowedTypes: ["video/mp2t"],
+                maximumBytes: 4,
+                onResponse: { _ in await events.append("response") },
+                onChunk: { _ in await events.append("body") }
+            )
+        }
+        try await read(count: 4)
+        #expect(await events.values == ["response", "body"])
+        let request = try #require(StreamingRangeURLProtocol.state.lastRequest)
+        #expect(request.value(forHTTPHeaderField: "Range") == nil)
+        #expect(request.value(forHTTPHeaderField: "Authorization") == nil)
+        #expect(request.value(forHTTPHeaderField: "Cookie") == nil)
+        await #expect(throws: HTTPRangeResponseError.self) { try await read(count: 5) }
+        #expect(await events.values.filter { $0 == "body" }.count == 1)
+    }
+
     @Test
     func exact206StreamsOnlyAfterValidatedResponseAndStripsCredentials() async throws {
         StreamingRangeURLProtocol.state.configure(

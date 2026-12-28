@@ -90,7 +90,23 @@ struct HTTPRangeResponseValidator: Sendable {
                 )
             }
         }
-        let contentType = headerValue("Content-Type").map {
+        let contentType = try Self.validatedContentType(
+            headerValue("Content-Type"),
+            allowedContentTypes: allowedContentTypes
+        )
+        return HTTPRangeStreamResponse(
+            contentRange: contentRange,
+            contentLength: expectedRange.length,
+            contentType: contentType
+        )
+    }
+
+    /// Range 与直播整段响应统一去掉 MIME 参数并核对允许类型，见 SECURITY-MODEL §4。
+    static func validatedContentType(
+        _ rawHeader: String?,
+        allowedContentTypes: Set<String>?
+    ) throws -> String? {
+        let contentType = rawHeader.map {
             $0.split(separator: ";", maxSplits: 1, omittingEmptySubsequences: false)[0]
                 .trimmingCharacters(in: .whitespacesAndNewlines)
                 .lowercased()
@@ -103,11 +119,7 @@ struct HTTPRangeResponseValidator: Sendable {
                 throw HTTPRangeResponseError.unsupportedContentType(contentType)
             }
         }
-        return HTTPRangeStreamResponse(
-            contentRange: contentRange,
-            contentLength: expectedRange.length,
-            contentType: contentType
-        )
+        return contentType
     }
 }
 
@@ -123,17 +135,23 @@ extension Dictionary where Key == String, Value == String {
 }
 
 extension URLRequest {
+    /// 媒体请求不得把 Cookie、授权或调用方的 Range 传给 CDN，见 SECURITY-MODEL §4。
+    static func mediaGET(_ url: URL, headers: [String: String]) -> URLRequest {
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        for (name, value) in headers.removingCredentialAndRangeHeaders() {
+            request.setValue(value, forHTTPHeaderField: name)
+        }
+        return request
+    }
+
     /// 以过滤后的调用方 header 与单一 Range 头构造 GET 请求。
     static func rangeGET(
         _ url: URL,
         rangeHeader: String,
         headers: [String: String]
     ) -> URLRequest {
-        var request = URLRequest(url: url)
-        request.httpMethod = "GET"
-        for (name, value) in headers.removingCredentialAndRangeHeaders() {
-            request.setValue(value, forHTTPHeaderField: name)
-        }
+        var request = mediaGET(url, headers: headers)
         request.setValue(rangeHeader, forHTTPHeaderField: "Range")
         return request
     }

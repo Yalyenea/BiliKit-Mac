@@ -43,11 +43,13 @@ struct AppNavigationHistoryTests {
 
         coordinator.openPlayback("BV1Covered")
         covering.open(on: coordinator)
+        #expect(coordinator.contextPanel == (covering == .dynamic ? .discussion : nil))
         #expect(coordinator.currentPlaybackBVID == nil)
         #expect(coordinator.livePlaybackBVID == "BV1Covered")
         coordinator.goBack()
 
         #expect(coordinator.currentPlaybackBVID == "BV1Covered")
+        #expect(coordinator.contextPanel == .video)
         #expect(
             playback.events == ["start:BV1Covered", "pause"] + (wasPlaying ? ["resume"] : [])
         )

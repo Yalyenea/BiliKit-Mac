@@ -62,7 +62,7 @@ struct AccountRevalidationParticipantsTests {
         #expect(history.events == (currentRoute == .history ? delivered : []))
     }
 
-    /// 窗口组装登记了全部参与者（含侧栏空间预览与整页空间页两个空间模型、压栈搜索页的 Browse 模型），只有动态、稍后再看、
+    /// 窗口组装登记了全部参与者（含侧栏空间预览与整页空间页两个空间模型、压栈搜索页的 Browse 模型），只有动态列表与开播名单、稍后再看、
     /// 观看历史、关注页与收藏夹的夹内页面绑定来源，收藏夹列表是窗口级；漏登记会让那一页的凭据失效静默不复核。
     @Test
     func windowCompositionRegistersEveryParticipant() {
@@ -77,6 +77,7 @@ struct AccountRevalidationParticipantsTests {
             (owner.navigationCoordinator.uploaderSpace, nil),
             (owner.navigationCoordinator.uploaderSpacePage, nil),
             (owner.dynamicSession.space, nil),
+            (owner.dynamicSession.liveRooms, .dynamic),
             (owner.favoriteFolderList, nil),
             (owner.followGroupList, nil),
             (owner.accountWrites, nil),

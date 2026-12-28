@@ -2,6 +2,7 @@ import BiliApplication
 import BiliAuthFeature
 import BiliBrowseFeature
 import BiliLibraryFeature
+import BiliUI
 import BiliVideoCollectionUI
 import SwiftUI
 
@@ -49,7 +50,12 @@ struct PopularTabRoot: View {
 /// 并宿主绑定会话的工具栏搜索框（AppKit）、分类分段与当前分类的排序、筛选控件。两处只差传进来的会话、Browse 模型与网格
 /// 依赖，不另写一份搜索页。
 struct SearchTabRoot: View {
-    @State private var usesCompactCategoryPicker = false
+    @Environment(\.hasTitleBarNavigation) private var hasTitleBarNavigation
+    @State private var measuredLayout = ToolbarSearchFieldLayout.regular
+
+    private var fieldLayout: ToolbarSearchFieldLayout {
+        hasTitleBarNavigation && measuredLayout == .regular ? .medium : measuredLayout
+    }
 
     let title: LocalizedStringResource
     @Bindable var session: VideoSearchSession
@@ -81,26 +87,26 @@ struct SearchTabRoot: View {
             onSelectProgramScope: session.selectProgramScope,
             onClearFilters: session.clearFilters
         )
-        .onGeometryChange(for: Bool.self) { geometry in
-            geometry.size.width < ToolbarSearchFieldLayout.compactCategoryWidth
-        } action: { isCompact in
-            usesCompactCategoryPicker = isCompact
+        .onGeometryChange(for: ToolbarSearchFieldLayout.self) { geometry in
+            ToolbarSearchFieldLayout(availableWidth: geometry.size.width)
+        } action: { layout in
+            measuredLayout = layout
         }
         .navigationTitle(Text(title))
         .toolbar(removing: .title)
         .toolbar {
-            ToolbarItem(placement: .principal) {
+            ToolbarItem(placement: hasTitleBarNavigation ? .primaryAction : .principal) {
                 HStack(spacing: ToolbarSearchFieldLayout.compactCategorySpacing) {
                     searchField
-                    if usesCompactCategoryPicker {
-                        // 与搜索框同属 principal 项，排序和筛选溢出时分类仍可直接操作。
+                    if fieldLayout.usesCategoryMenu {
+                        // 与搜索框放在同一项，排序和筛选溢出时分类仍可直接操作。
                         SearchCategoryPicker(session: session, usesCompactLayout: true)
                             .fixedSize(horizontal: true, vertical: false)
                     }
                 }
             }
             ToolbarItemGroup(placement: .primaryAction) {
-                if !usesCompactCategoryPicker {
+                if !fieldLayout.usesCategoryMenu {
                     SearchCategoryPicker(session: session, usesCompactLayout: false)
                 }
                 switch session.category {
@@ -139,11 +145,7 @@ struct SearchTabRoot: View {
             onSubmit: session.submit,
             onSelectSuggestion: session.search(keyword:)
         )
-        .frame(
-            minWidth: ToolbarSearchFieldLayout.minimumWidth,
-            idealWidth: ToolbarSearchFieldLayout.idealWidth,
-            maxWidth: ToolbarSearchFieldLayout.idealWidth
-        )
+        .frame(width: fieldLayout.width)
     }
 
     /// 历史以读取闭包交出，只在起始页里求值，这里不读 `entries`。
@@ -340,12 +342,13 @@ private enum LibraryToolbarText {
 /// `DynamicFeedSession`。
 ///
 /// 这里转交账户呈现状态、窗口级网格依赖、标题、打开登录页的动作与卡片里可点内容的去向（播放、空间、评论链接路由、评论图片
-/// 预览），并构造「全部／视频／专栏」分段控件（`DynamicToolbarControls`，在工具栏正中，只在已登录时出现）。
+/// 预览），并构造「全部／视频／专栏」分段控件（`DynamicToolbarControls`，只在已登录时出现）。
 struct DynamicTabRoot: View {
     let title: LocalizedStringResource
     let session: DynamicFeedSession
     let accountState: AccountPresentationState
     let gridHost: NativeVideoGridHostContext
+    let onOpenLiveRoom: DynamicFeedView.OpenLiveRoom
     /// 视频的 BVID；动态的视频不给分 P 的 CID。
     let onSelectVideo: (String) -> Void
     let onOpenSpace: DynamicFeedView.OpenSpace
@@ -360,6 +363,7 @@ struct DynamicTabRoot: View {
             session: session,
             accountState: accountState,
             gridHost: gridHost,
+            onOpenLiveRoom: onOpenLiveRoom,
             onSelectVideo: onSelectVideo,
             onOpenSpace: onOpenSpace,
             onOpenLink: onOpenLink,
@@ -377,7 +381,7 @@ struct DynamicTabRoot: View {
 /// Library 的 `WatchHistorySession`。
 ///
 /// 这里转交账户呈现状态、窗口级网格依赖、标题与打开登录页的动作，构造「全部／视频／专栏」分段控件
-/// （`WatchHistoryToolbarControls`，在工具栏正中），并挂工具栏尾部的紧凑搜索框（只在已登录时；在当前分类里按标题搜，
+/// （`WatchHistoryToolbarControls`），并挂工具栏尾部的紧凑搜索框（只在已登录时；在当前分类里按标题搜，
 /// 回车提交、清空恢复）。
 struct HistoryTabRoot: View {
     @Environment(\.locale) private var locale

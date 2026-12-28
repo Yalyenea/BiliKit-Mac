@@ -69,6 +69,25 @@ struct AppSourcesTests {
         }
     }
 
+    @Test
+    func reselectingCurrentSourceReturnsToItsRootAndDismissesPreview() {
+        let sources = makeSources()
+        let coordinator = makeNavigationCoordinator()
+        sources.select(.source(.popular), in: coordinator)
+        coordinator.openPlayback("BV1InPopular")
+
+        sources.select(.source(.popular), in: coordinator)
+
+        #expect(coordinator.selectedTab == .popular)
+        #expect(!coordinator.canGoBack)
+        #expect(coordinator.currentPlaybackIntent == nil)
+
+        coordinator.openUploaderSpace(ownerID: 7)
+        #expect(coordinator.isSidebarContextOpen)
+        sources.select(.source(.popular), in: coordinator)
+        #expect(!coordinator.isSidebarContextOpen)
+    }
+
     /// 每个收藏夹一行、带 ID 的选择值：选中一行切到收藏夹来源并记下收藏夹，夹之间切换不离开来源，但清空右侧历史回到
     /// 新夹的根页；离开后侧栏仍按记下的收藏夹恢复高亮。
     @Test
@@ -132,7 +151,7 @@ struct AppSourcesTests {
         favorites.folders.selectFolder(10)
         await favorites.folders.waitForCurrentTask()
         #expect(sources[.favorites].refreshGeneration() == 1)
-        #expect(sources[.favorites].revalidationParticipant === favorites.folders)
+        #expect(sources[.favorites].revalidationParticipants.contains { $0 === favorites.folders })
 
         sources[.favorites].synchronizeAccountSession(
             AccountSessionChange(generation: 1, scope: .signedOut, isCurrentRoute: true)
@@ -162,7 +181,9 @@ struct AppSourcesTests {
         sources.select(.item(.follows, id: FollowGroup.specialID), in: coordinator)
         #expect(coordinator.selectedTab == .follows)
         #expect(follows.session.selectedRowID == FollowGroup.specialID)
-        #expect(sources[.follows].revalidationParticipant === follows.session.model)
+        #expect(
+            sources[.follows].revalidationParticipants.contains { $0 === follows.session.model }
+        )
 
         follows.groupList.synchronize()
         await waitForObservedState {
@@ -250,7 +271,7 @@ struct AppSourcesTests {
         watchLaterModel.loadIfNeeded()
         await watchLaterModel.waitForCurrentTask()
         #expect(sources[.watchLater].refreshGeneration() == 1)
-        #expect(sources[.watchLater].revalidationParticipant === watchLaterModel)
+        #expect(sources[.watchLater].revalidationParticipants.contains { $0 === watchLaterModel })
 
         sources.resetAccountContent()
         #expect(watchLaterModel.state == .idle)

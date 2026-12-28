@@ -1,11 +1,12 @@
 import BiliModels
 
-/// 导航区分普通投稿与节目。
+/// 导航区分普通投稿、节目和用户选中的关注直播。
 ///
-/// 节目在详情解析前可能没有 BV 号。
+/// 节目在详情解析前可能没有 BV 号。直播保留房间展示信息，取流地址只归当前播放器。
 public enum PlaybackSelectionTarget: Hashable, Sendable {
     case video(String)
     case program(ProgramReference)
+    case live(FollowedLiveRoom)
 }
 
 /// 打开或切换一个视频的意图：来源页、相关推荐、选集与评论链接都以它进入播放。
@@ -49,6 +50,14 @@ public struct PlaybackSelectionIntent: Hashable, Sendable {
         preferredCID = nil
         preferredPageNumber = nil
         self.preferredStartSeconds = preferredStartSeconds
+        firstPageCIDHint = nil
+    }
+
+    public init(liveRoom: FollowedLiveRoom) {
+        target = .live(liveRoom)
+        preferredCID = nil
+        preferredPageNumber = nil
+        preferredStartSeconds = nil
         firstPageCIDHint = nil
     }
 

@@ -3,7 +3,7 @@ import BiliModels
 import Observation
 
 /// 动态来源的会话：工具栏「全部／视频／专栏」选中的列表种类，卡片的窗口级渲染资源，列表、整页空间页的「动态」与详情页
-/// 共用的点赞显示状态，以及整页空间页的「动态」列表（`space`）。
+/// 共用的点赞显示状态，以及空间动态列表和关注的直播面板。
 ///
 /// 每个窗口一份，由 App 的窗口组装构造。拥有列表种类（只在窗口内存里）与渲染资源（`DynamicCardRendering`）；不拥有请求、
 /// 分页、generation 与复核（`DynamicFeedViewModel`）。构造时把第一页游标的求值交给列表（`firstPageCursor`），每次开始新的
@@ -24,7 +24,12 @@ public final class DynamicFeedSession {
     /// 整页空间页的「动态」列表；与列表共用渲染资源与点赞状态，随会话一起在登出与关窗时清空。
     public let space: DynamicSpaceFeed
 
-    /// `useCase` 是动态的读取用例，空间动态的列表用它。
+    /// 只在动态页用户打开面板后读取，交给窗口参与复核。
+    ///
+    /// 离开来源与换号时和动态列表一起清理。
+    public let liveRooms: FollowedLiveRoomsModel
+
+    /// 空间动态列表和关注开播名单共用动态读取用例。
     public init(
         model: DynamicFeedViewModel,
         cardRendering: DynamicCardRendering,
@@ -35,6 +40,7 @@ public final class DynamicFeedSession {
         self.cardRendering = cardRendering
         self.likes = likes
         space = DynamicSpaceFeed(useCase: useCase, likes: likes)
+        liveRooms = FollowedLiveRoomsModel(useCase: useCase)
         model.firstPageCursor = { [weak self] in
             DynamicFeedCursor(filter: self?.filter ?? .all)
         }
@@ -44,11 +50,19 @@ public final class DynamicFeedSession {
     public func selectFilter(_ filter: DynamicFeedFilter) {
         guard filter != self.filter else { return }
         self.filter = filter
+        liveRooms.dismiss()
         model.reloadReplacingContent()
+    }
+
+    /// 换来源时撤销开播名单读取，动态列表保留已有内容和位置。
+    public func deactivateRoute() {
+        liveRooms.dismiss()
+        model.deactivateRoute()
     }
 
     /// 关窗、登出与换号：丢弃列表内容与卡片的渲染缓存（不发请求）。
     public func reset() {
+        liveRooms.dismiss()
         cardRendering.reset()
         likes.reset()
         model.reset()
@@ -60,6 +74,7 @@ public final class DynamicFeedSession {
         scope: AccountSessionScope,
         isCurrentRoute: Bool
     ) {
+        liveRooms.dismiss()
         cardRendering.reset()
         likes.reset()
         space.reset()

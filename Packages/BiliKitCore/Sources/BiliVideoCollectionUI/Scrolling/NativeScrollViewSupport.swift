@@ -117,21 +117,4 @@ extension NSScrollView {
         }
         reflectScrolledClipView(clipView)
     }
-
-    /// contentInsets 变化后保持逻辑纵向位置不变。
-    package func preserveLogicalVerticalOffset(
-        from oldInsets: NSEdgeInsets,
-        to newInsets: NSEdgeInsets
-    ) {
-        let logicalOffset = NativeVideoScrollCoordinateSpace.logicalOffset(
-            physicalOffset: contentView.bounds.origin.y,
-            leadingInset: oldInsets.top
-        )
-        scrollVertically(
-            toPhysicalOffset: NativeVideoScrollCoordinateSpace.physicalOffset(
-                logicalOffset: logicalOffset,
-                leadingInset: newInsets.top
-            )
-        )
-    }
 }

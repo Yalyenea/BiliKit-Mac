@@ -6,7 +6,7 @@ import BiliUI
 import BiliVideoCollectionUI
 import SwiftUI
 
-/// 右侧整页的 UP 主空间页：工具栏正中「投稿／动态」；投稿页签的头部随投稿网格滚动，排序与空间内搜索在工具栏右侧，右下角
+/// 右侧整页的 UP 主空间页：工具栏可切换「投稿／动态」；投稿页签的头部随投稿网格滚动，排序与空间内搜索在工具栏右侧，右下角
 /// 「返回顶部」；动态页签是 App 交来的 `dynamics`（Library 的空间动态，头部同样是 `UploaderSpacePageHeaderView`）。
 ///
 /// 内容、排序、搜索、页签与翻页归 `UploaderSpaceViewModel`（整页那一份，由 App 的导航打开）；滚动位置、回顶请求与取图 port
@@ -15,6 +15,7 @@ import SwiftUI
 /// 导航标题与「已关注」菜单预读挂在两种页签外面。
 /// 选中投稿交给 `onSelect`。
 public struct UploaderSpacePageView: View {
+    @Environment(\.hasTitleBarNavigation) private var hasTitleBarNavigation
     @Environment(\.locale) private var locale
     @Environment(\.uploaderFollowingMenu) private var followingMenu
     let model: UploaderSpaceViewModel
@@ -65,7 +66,7 @@ public struct UploaderSpacePageView: View {
         }
         .navigationTitle(displayOwner.name)
         .toolbar {
-            ToolbarItem(placement: .principal) {
+            ToolbarItem(placement: hasTitleBarNavigation ? .primaryAction : .principal) {
                 contentPicker
             }
         }

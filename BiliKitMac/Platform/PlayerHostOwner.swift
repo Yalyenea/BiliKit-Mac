@@ -12,6 +12,8 @@ import BiliApplication
 @MainActor
 final class PlayerHostOwner {
     private var host: NativePlayerHostView?
+    /// 直播起播时只借用当前宿主观察首帧，不创建第二个播放视图。
+    var livePlayerView: NativePlayerHostView? { host }
     private var isClosed = false
     /// 窗口的画中画状态与「还原」交接；宿主创建前就在，导航在窗口组装时接上。
     let pictureInPicture = PlayerPictureInPicture()

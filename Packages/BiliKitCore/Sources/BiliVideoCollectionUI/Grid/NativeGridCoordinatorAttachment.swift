@@ -158,6 +158,7 @@ extension NativeGridView.Coordinator {
         scrollView.onViewportLayout = nil
         scrollView.onContentInsetsChange = nil
         collectionView.delegate = nil
+        measuredLayout?.reset()
         collectionView.dataSource = nil
         dataSource = nil
         observers.removeAll()

@@ -7,15 +7,21 @@ import SwiftUI
 public struct ProgramPlaybackSidebar: View {
     private let model: VideoViewModel
     private let imageLoader: any NativeVideoImageLoading
+    private let dismissOverlay: (() -> Void)?
     private let onSelectEpisode: (PlaybackSelectionIntent) -> Void
 
+    /// 窗口只在右栏浮出时传入收起动作。
+    ///
+    /// 选中当前集也收起浮层，但不重启播放。
     public init(
         model: VideoViewModel,
         imageLoader: any NativeVideoImageLoading,
+        dismissOverlay: (() -> Void)?,
         onSelectEpisode: @escaping (PlaybackSelectionIntent) -> Void
     ) {
         self.model = model
         self.imageLoader = imageLoader
+        self.dismissOverlay = dismissOverlay
         self.onSelectEpisode = onSelectEpisode
     }
 
@@ -26,7 +32,9 @@ public struct ProgramPlaybackSidebar: View {
                 selectedEpisodeID: state.episode?.id,
                 selectionState: ProgramEpisodeSelectionState(state),
                 imageLoader: imageLoader,
+                showsWorkHeader: dismissOverlay == nil,
                 onSelectEpisode: { episodeID in
+                    dismissOverlay?()
                     guard episodeID != state.episode?.id else { return }
                     onSelectEpisode(PlaybackSelectionIntent(program: .episode(episodeID)))
                 }
@@ -146,10 +154,10 @@ private struct ProgramEpisodeSidebarSkeleton: View {
     }
 }
 
-/// 侧栏与播放器弹出面板共用的纵向选集；本视图持有简介浮层、可见集与键盘焦点，播放和面板的关闭归调用方。
+/// 右侧纵向选集持有简介浮层、可见集与键盘焦点，播放和面板的关闭归调用方。
 ///
-/// 嵌入弹出面板时由调用方给出可滚动的高度，并隐藏已有的作品摘要。
-struct ProgramEpisodeSidebarContent: View {
+/// 窄窗浮层省略作品摘要，直接把键盘焦点交给当前集。
+private struct ProgramEpisodeSidebarContent: View {
     @Environment(\.locale) private var locale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isSynopsisPresented = false
@@ -165,22 +173,6 @@ struct ProgramEpisodeSidebarContent: View {
     let onSelectEpisode: (Int64) -> Void
 
     private typealias Layout = ProgramEpisodeSidebarLayout
-
-    init(
-        season: ProgramSeason,
-        selectedEpisodeID: Int64?,
-        selectionState: ProgramEpisodeSelectionState,
-        imageLoader: any NativeVideoImageLoading,
-        showsWorkHeader: Bool = true,
-        onSelectEpisode: @escaping (Int64) -> Void
-    ) {
-        self.season = season
-        self.selectedEpisodeID = selectedEpisodeID
-        self.selectionState = selectionState
-        self.imageLoader = imageLoader
-        self.showsWorkHeader = showsWorkHeader
-        self.onSelectEpisode = onSelectEpisode
-    }
 
     var body: some View {
         ScrollViewReader { reader in

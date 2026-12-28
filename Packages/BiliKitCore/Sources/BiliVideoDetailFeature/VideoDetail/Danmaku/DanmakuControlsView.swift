@@ -15,7 +15,7 @@ struct DanmakuControlsView: View {
                 VideoDetailFeatureStrings.localized("弹幕"),
                 systemImage: model.isEnabled ? "text.bubble.fill" : "text.bubble"
             )
-            .labelStyle(.titleAndIcon)
+            .adaptiveToolbarLabel()
         }
         .accessibilityLabel(VideoDetailFeatureStrings.localized("弹幕设置"))
         .accessibilityValue(

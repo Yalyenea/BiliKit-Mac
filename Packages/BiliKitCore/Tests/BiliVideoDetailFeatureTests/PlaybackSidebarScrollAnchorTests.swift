@@ -333,6 +333,20 @@ struct PlaybackSidebarScrollAnchorTests: PlaybackSidebarFixtures {
                 "width \(width), relativeY \(currentRelativeY), expected \(expectedRelativeY), pending \(pendingCount)"
             )
         }
+
+        // 切换顶栏会改变系统顶部边距。AppKit 在布局前已调整物理偏移，仍应从同一条评论开始读。
+        for top in [52.0, 0.0] {
+            controller.rootView.additionalSafeAreaInsets = NSEdgeInsets(
+                top: top,
+                left: 0,
+                bottom: 0,
+                right: 0
+            )
+            controller.rootView.layoutSubtreeIfNeeded()
+            let visibleOffset =
+                try anchorRelativeY() - controller.rootView.scrollView.contentInsets.top
+            #expect(abs(visibleOffset - expectedRelativeY) <= 2)
+        }
     }
 
     @Test
@@ -571,10 +585,12 @@ struct PlaybackSidebarScrollAnchorTests: PlaybackSidebarFixtures {
         controller.tearDown()
     }
 
-    /// 播放页被浏览类页面盖住时侧栏拆除、返回时重建：同一播放项重新挂上回到原来那条评论，另一个播放项回到顶部。
-    @Test
+    /// 右栏收起后重开，即便中间换了导航位置，同一播放项仍回到原来那条评论，另一个播放项回到顶部。
+    @Test(arguments: [0.0, 52.0])
     @MainActor
-    func remountingTheSamePlaybackEntryRestoresTheCommentReadingPosition() async throws {
+    func remountingTheSamePlaybackEntryRestoresTheCommentReadingPosition(
+        initialTopInset: CGFloat
+    ) async throws {
         let subject = CommentSubjectIdentity.video(aid: 700_002)
         let comments = await commentsPresentation(
             subject: subject,
@@ -613,10 +629,18 @@ struct PlaybackSidebarScrollAnchorTests: PlaybackSidebarFixtures {
         func anchorOffset(in controller: NativePlaybackSidebarController) throws -> CGFloat? {
             try layout(of: controller).layoutAttributesForItem(at: anchorPath).map {
                 $0.frame.minY - controller.rootView.scrollView.documentVisibleRect.minY
+                    - controller.rootView.scrollView.contentInsets.top
             }
         }
 
         let first = mount(placement: 1)
+        first.rootView.additionalSafeAreaInsets = NSEdgeInsets(
+            top: initialTopInset,
+            left: 0,
+            bottom: 0,
+            right: 0
+        )
+        first.rootView.layoutSubtreeIfNeeded()
         let firstLayout = try layout(of: first)
         #expect(
             await waitUntil(timeout: .seconds(5)) {
@@ -628,6 +652,8 @@ struct PlaybackSidebarScrollAnchorTests: PlaybackSidebarFixtures {
         first.scroll(to: anchorFrame.minY - 24)
         let relativeY = try #require(try anchorOffset(in: first))
         first.tearDown()
+        // 右栏撤下时系统还会询问最后一帧，此时数据源已经清空，不能再交出旧视频的行。
+        #expect(firstLayout.layoutAttributesForElements(in: anchorFrame).isEmpty)
 
         let remounted = mount(placement: 1)
         let remountedLayout = try layout(of: remounted)

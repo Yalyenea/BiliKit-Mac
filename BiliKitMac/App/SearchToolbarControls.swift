@@ -181,7 +181,11 @@ struct SearchCategoryPicker: View {
             if usesCompactLayout {
                 picker.pickerStyle(.menu)
             } else {
-                picker.pickerStyle(.segmented)
+                ViewThatFits(in: .horizontal) {
+                    picker.pickerStyle(.segmented).fixedSize()
+                    picker.pickerStyle(.menu).fixedSize()
+                }
+                .frame(maxWidth: ToolbarSearchFieldLayout.categoryBudget)
             }
         }
         .labelsHidden()

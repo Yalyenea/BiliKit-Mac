@@ -3,7 +3,7 @@ import BiliVideoCollectionUI
 
 /// 右下角带「返回顶部」玻璃按钮（`NativeScrollToTopButton`）的滚动视图；播放侧栏评论区与 UP 主空间预览共用。
 ///
-/// 按钮的外观、位置与显隐规则在 `NativeScrollToTopButton`；这里负责在布局时摆放它，并报告内容边距变化。点击后滚到哪里
+/// 按钮的外观、位置与显隐规则在 `NativeScrollToTopButton`；这里负责在布局时摆放它，点击后滚到哪里
 /// 由 owner 决定。
 @MainActor
 final class NativeScrollToTopScrollView: NSScrollView {
@@ -20,8 +20,6 @@ final class NativeScrollToTopScrollView: NSScrollView {
             scrollToTop.layout(in: self)
         }
     }
-    var onContentInsetsChange: ((NSEdgeInsets, NSEdgeInsets) -> Void)?
-    private var viewportTracker = NativeScrollViewportTracker()
 
     init(topButtonLabel: String) {
         scrollToTop = NativeScrollToTopButton(label: topButtonLabel)
@@ -46,9 +44,8 @@ final class NativeScrollToTopScrollView: NSScrollView {
     }
 
     override func layout() {
+        // 顶栏切换时 AppKit 会自动随安全区调整滚动位置，再补一次边距会把正在读的评论推离原位。
         super.layout()
         scrollToTop.layout(in: self)
-        guard let previousInsets = viewportTracker.update(for: self).previousInsets else { return }
-        onContentInsetsChange?(previousInsets, contentInsets)
     }
 }

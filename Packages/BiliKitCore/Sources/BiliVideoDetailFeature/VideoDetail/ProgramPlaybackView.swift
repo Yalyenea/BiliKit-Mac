@@ -3,12 +3,11 @@ import BiliUI
 import BiliVideoCollectionUI
 import SwiftUI
 
-/// 节目播放主区呈现正片和当前剧集；左侧选集由窗口挂载，收起后仍可用原生工具栏选集。
+/// 节目播放主区呈现正片和当前剧集；选集由窗口右栏呈现，收起后从工具栏展开。
 ///
 /// 只读取播放状态并转发用户意图，播放器宿主和播放任务分别归窗口和播放模型。
 struct ProgramPlaybackView<Player: View>: View {
     @Environment(\.locale) private var locale
-    @Environment(\.colorScheme) private var colorScheme
     let state: ProgramPlaybackState
     let reference: ProgramReference?
     let danmakuModel: DanmakuControlsViewModel
@@ -25,27 +24,15 @@ struct ProgramPlaybackView<Player: View>: View {
     var body: some View {
         Group {
             if let episode = state.episode, let season = state.season {
-                ProgramPlaybackStage {
+                PlaybackStage {
                     player()
                         .overlay { playbackOverlay }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background {
-                            // 和视频播放页一样，把投影画在宿主下方，原生画面和控制条可保持完整。
-                            Rectangle()
-                                .fill(.black)
-                                .shadow(
-                                    color: .black.opacity(
-                                        PlaybackPageLayout.playerShadowOpacity(colorScheme)
-                                    ),
-                                    radius: PlaybackPageLayout.playerShadowRadius,
-                                    y: PlaybackPageLayout.playerShadowOffsetY
-                                )
-                        }
+                        .background { PlaybackSurfaceBackground() }
                     ProgramNowPlayingBar(
                         season: season,
                         episode: episode,
                         isPreview: isPreview,
-                        selectionState: ProgramEpisodeSelectionState(state),
                         imageLoader: imageLoader,
                         onSelect: selectEpisode
                     )
@@ -281,14 +268,6 @@ private struct ProgramSeasonIntroduction: View {
                 )
             }
             .buttonStyle(.borderedProminent)
-            .controlSize(.large)
-            ProgramEpisodePickerButton(
-                season: season,
-                selectedEpisodeID: nil,
-                selectionState: .selected,
-                imageLoader: imageLoader,
-                onSelect: onSelect
-            )
             .controlSize(.large)
         }
         if let url = ProgramReference.season(season.id).webPageURL {

@@ -327,7 +327,7 @@ private struct NativeCommentImagePreviewContent: View {
         .font(.callout)
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
-        .background(.regularMaterial, in: Capsule())
+        .floatingGlassCapsule()
         .environment(\.colorScheme, .dark)
         .fixedSize()
     }

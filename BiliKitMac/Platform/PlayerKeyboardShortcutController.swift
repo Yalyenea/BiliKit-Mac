@@ -5,6 +5,12 @@ import BiliPlayback
 enum PlayerKeyboardFocusScope: Equatable {
     case window
     case program(isReady: Bool)
+    case live
+
+    var restrictsShortcutsToPlayer: Bool {
+        if case .program = self { return true }
+        return false
+    }
 }
 
 /// 播放器键盘快捷键：本地 key monitor、长按临时倍速、离散快捷键与焦点让渡规则。
@@ -36,7 +42,7 @@ final class PlayerKeyboardShortcutController {
     weak var anchorView: NSView?
     weak var feedbackPresenter: PlayerOverlayModel?
     private weak var playerFocusRoot: NSView?
-    private var restrictsShortcutsToPlayer = false
+    private var focusScope = PlayerKeyboardFocusScope.window
     /// 由 AVKit 全屏代理回调同步；只有携带弹幕层的窗口可以接管按键。
     var isPresentingFullScreen = false
     private var keyboardMonitor: Any?
@@ -68,14 +74,11 @@ final class PlayerKeyboardShortcutController {
     /// 回车呼出发送弹幕的输入胶囊；输入框随即取得焦点，之后的按键不再经过这里（`focusedResponderOwnsKeys`）。
     var onOpenDanmakuComposer: () -> Void = {}
 
-    /// 宿主提供 AVKit 焦点边界；番剧把窗口内快捷键限制在这棵子树里，两种范围切换时都结束在途按压。
-    func setPlayerFocusRoot(_ root: NSView, restrictsShortcutsToPlayer: Bool) {
-        guard
-            playerFocusRoot !== root
-                || self.restrictsShortcutsToPlayer != restrictsShortcutsToPlayer
-        else { return }
+    /// 宿主在播放类型或焦点范围变化时更新，旧页面上的长按不能延续到新节目或直播。
+    func setPlayerFocusRoot(_ root: NSView, scope: PlayerKeyboardFocusScope) {
+        guard playerFocusRoot !== root || focusScope != scope else { return }
         playerFocusRoot = root
-        self.restrictsShortcutsToPlayer = restrictsShortcutsToPlayer
+        focusScope = scope
         cancelInputSession()
     }
 
@@ -155,6 +158,14 @@ final class PlayerKeyboardShortcutController {
             return false
         }
 
+        // 直播没有点播时间线、互动与弹幕。已由窗口播放器接管的左右键也不能交给 AVKit 再跳转。
+        if focusScope == .live {
+            switch event.key {
+            case .direction(.up), .direction(.down), .shortcut(.playback), .shortcut(.fullScreen):
+                break
+            default: return true
+            }
+        }
         let actions: [PlayerKeyboardInputState.Action]
         switch (event.type, event.key) {
         case (.keyDown, .direction(let direction)):
@@ -350,7 +361,7 @@ final class PlayerKeyboardShortcutController {
         {
             return false
         }
-        return restrictsShortcutsToPlayer || Self.isActionControl(responder)
+        return focusScope.restrictsShortcutsToPlayer || Self.isActionControl(responder)
     }
 
     /// 初次交接播放焦点时，用户正在编辑的文本与已聚焦的操作控件继续接收按键。

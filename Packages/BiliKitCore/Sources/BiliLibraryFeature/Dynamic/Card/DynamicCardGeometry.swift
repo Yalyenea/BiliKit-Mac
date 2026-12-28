@@ -3,11 +3,12 @@ import BiliVideoCollectionUI
 
 /// 动态卡片的唯一几何来源：卡片排版（`DynamicCardLayout`）、卡片视图与网格的列宽都只取这里的值。
 enum DynamicCardGeometry {
-    /// 阅读文字的宽度：卡片正文、标题与内嵌内容都排在这个宽度里；将来的专栏长文阅读栏也用同一宽度，两处读起来一样宽。
+    /// 阅读文字的宽度：卡片正文、标题与内嵌内容都排在这个宽度里；专栏长文阅读栏也用同一宽度，两处读起来一样宽。
     ///
     /// 608 让 14pt 中文一行约 43 字，接近舒适阅读的上限；调大则长句更难换行回看，调小则同样的正文更早截断。
     static let readingTextWidth: CGFloat = 608
     static let cardPadding: CGFloat = 16
+    static let cardBorderWidth: CGFloat = 0.5
     /// 卡片的最大宽度：阅读宽度加两侧内边距；窄窗口时单列随视口收窄，不铺满宽窗口。
     static var maximumCardWidth: CGFloat { readingTextWidth + cardPadding * 2 }
 

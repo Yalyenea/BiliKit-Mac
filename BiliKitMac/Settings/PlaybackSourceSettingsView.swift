@@ -3,11 +3,13 @@ import BiliPlayback
 import Foundation
 import SwiftUI
 
-/// 播放与线路测速两个设置标签；偏好、运行状态与最近一次完成的结果归 `AppSettingsModel`。
+/// 通用与线路测速两个设置标签；偏好、运行状态与最近一次完成的结果归 `AppSettingsModel`。
 ///
 /// 只在整个窗口消失时调用 `closeSettings()`，两个标签之间切换时测速继续运行。
 struct PlaybackSourceSettingsView: View {
     private static let experimentalRouteCount = BilivideoRoute.allCases.count
+    private static let minimumWidth: CGFloat = 560
+    private static let minimumHeight: CGFloat = 520
     private static let resultColumnSpacing: CGFloat = 16
     private static let resultRowSpacing: CGFloat = 8
     private static let detailLineSpacing: CGFloat = 3
@@ -17,32 +19,38 @@ struct PlaybackSourceSettingsView: View {
 
     var body: some View {
         TabView {
-            Tab("播放（设置标签）", systemImage: "play.rectangle") {
-                playbackSettings
+            Tab("通用", systemImage: "gearshape") {
+                generalSettings
             }
             Tab("线路测速", systemImage: "speedometer") {
                 benchmarkSettings
             }
         }
         .formStyle(.grouped)
-        .frame(minWidth: 560, minHeight: 520)
+        .frame(minWidth: Self.minimumWidth, minHeight: Self.minimumHeight)
         .onDisappear { model.closeSettings() }
     }
 
-    private var playbackSettings: some View {
+    private var generalSettings: some View {
         Form {
-            Section("视频") {
-                Toggle("HDR 视频", isOn: $model.hdrVideoEnabled)
-                settingsNote(
-                    "窗口所在的屏幕能显示 HDR 时，有 HDR 真彩或杜比视界的视频以 HDR 播放。低电量模式或使用蜂窝数据、个人热点等受限网络时不使用 HDR。"
-                )
+            Section {
+                AppNavigationPlacementPicker()
+                    .pickerStyle(.segmented)
             }
+            Section("播放") {
+                Toggle(isOn: $model.hdrVideoEnabled) {
+                    Text("HDR 视频")
+                    settingsNote(
+                        "窗口所在的屏幕能显示 HDR 时，有 HDR 真彩或杜比视界的视频以 HDR 播放。低电量模式或使用蜂窝数据、个人热点等受限网络时不使用 HDR。"
+                    )
+                }
 
-            Section("音频") {
-                Toggle("无损音频", isOn: $model.losslessAudioEnabled)
-                settingsNote(
-                    "有 Hi-Res 无损音频的视频在网速足够时播放无损版本，流量明显增加。杜比音频由系统按输出设备自动选择。"
-                )
+                Toggle(isOn: $model.losslessAudioEnabled) {
+                    Text("无损音频")
+                    settingsNote(
+                        "有 Hi-Res 无损音频的视频在网速足够时播放无损版本，流量明显增加。杜比音频由系统按输出设备自动选择。"
+                    )
+                }
             }
 
             Section("播放线路") {
@@ -56,12 +64,13 @@ struct PlaybackSourceSettingsView: View {
                         .tag(item)
                     }
                 }
-                settingsNote("默认使用 B 站服务端顺序。")
-                settingsNote(
-                    "\(Self.experimentalRouteCount) 条 bilivideo 镜像线路属于实验性能力，可能失效，不保证每个视频都完整可用；不可用时仍回退服务端原始完整候选。"
-                )
+                if model.selection.isExperimental {
+                    settingsNote(
+                        "\(Self.experimentalRouteCount) 条 bilivideo 镜像线路属于实验性能力，可能失效，不保证每个视频都完整可用；不可用时仍回退服务端原始完整候选。"
+                    )
+                }
             }
-            settingsNote("这些设置仅影响之后开始的播放。")
+            settingsNote("播放选项和线路在下次开始播放时生效。")
         }
     }
 

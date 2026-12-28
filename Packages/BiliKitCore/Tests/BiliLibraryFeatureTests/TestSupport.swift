@@ -266,6 +266,7 @@ func dynamicItem(id: String, bvid: String) throws -> DynamicItem {
 
 /// 本 target 唯一的动态流仓库替身：按序返回结果并记录请求的游标，可让指定调用挂起到测试放行；未读数恒为 0。
 actor DynamicFeedRepositoryStub: DynamicFeedRepository {
+    private let loadLiveRooms: @Sendable () async throws -> [FollowedLiveRoom]
     private var results: [Result<DynamicFeedRemotePage, any Error>]
     private let suspendedCalls: Set<Int>
     private(set) var cursors: [DynamicFeedCursor] = []
@@ -273,7 +274,12 @@ actor DynamicFeedRepositoryStub: DynamicFeedRepository {
     private var releaseWaiters: [Int: CheckedContinuation<Void, Never>] = [:]
     private var releasedCalls: Set<Int> = []
 
-    init(results: [Result<DynamicFeedRemotePage, any Error>], suspendedCalls: Set<Int> = []) {
+    init(
+        results: [Result<DynamicFeedRemotePage, any Error>],
+        suspendedCalls: Set<Int> = [],
+        loadLiveRooms: @escaping @Sendable () async throws -> [FollowedLiveRoom] = { [] }
+    ) {
+        self.loadLiveRooms = loadLiveRooms
         self.results = results
         self.suspendedCalls = suspendedCalls
     }
@@ -298,6 +304,10 @@ actor DynamicFeedRepositoryStub: DynamicFeedRepository {
     func releaseCall(_ call: Int) {
         releasedCalls.insert(call)
         releaseWaiters.removeValue(forKey: call)?.resume()
+    }
+
+    func followedLiveRooms() async throws -> [FollowedLiveRoom] {
+        try await loadLiveRooms()
     }
 
     func unreadCount() async throws -> Int {

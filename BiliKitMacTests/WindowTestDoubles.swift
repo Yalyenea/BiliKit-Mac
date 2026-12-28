@@ -299,7 +299,8 @@ func makeTestAdapters(
     authentication: any AuthenticationServicing = AuthenticationServiceStub(
         restoreState: .signedOut
     ),
-    playback: any PlaybackControlling = RecordingPlayback(),
+    liveStreams: any LiveStreamRepository = LiveStreamRepositoryStub(),
+    playback: any PlaybackControlling & LiveStreamPlaying = RecordingPlayback(),
     watchProgress: WatchProgressWindowConnection = WatchProgressWindowConnection(
         start: {},
         stop: {},
@@ -322,6 +323,7 @@ func makeTestAdapters(
         uploaderVideoRepository: UnavailableUploaderVideoRepository(),
         commentRepository: comments,
         dynamicFeedRepository: DynamicFeedRepositoryStub(),
+        liveStreamRepository: liveStreams,
         dynamicArticleRepository: DynamicArticleRepositoryStub(),
         historyRepository: WatchHistoryRepositoryStub(),
         watchLaterRepository: watchLater,
@@ -341,6 +343,7 @@ func makeTestAdapters(
         authenticationService: authentication,
         authenticationQRCodeProvider: EmptyQRCodeProvider(),
         playback: playback,
+        makeLivePlayer: { _ in playback },
         playbackTimeline: ManualTimeline(current: timeline),
         makePlaybackAuthenticationInvalidations: { AsyncStream { $0.finish() } },
         danmakuPresentation: RecordingDanmakuPresentation(),

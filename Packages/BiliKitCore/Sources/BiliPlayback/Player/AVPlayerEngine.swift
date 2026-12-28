@@ -1,6 +1,7 @@
 @preconcurrency import AVFoundation
 import BiliApplication
 import BiliModels
+import BiliNetworking
 import Foundation
 
 /// 播放准备与控制的失败分类：媒体表示缺失或不一致、item 失败（只带错误类型名）与非法倍速。
@@ -61,6 +62,10 @@ public final class AVPlayerEngine:
     /// 只有仍匹配的操作才能经 `settleSeek` 写回时间线；release 与外部时间跳变取代时清除。
     var activeSeekOperationID: UUID?
     private var preparedAsset: PreparedPlaybackAsset?
+    /// 直播用同一个播放器但不伪造 BV 号，不把进度发给点播时间线。
+    ///
+    /// 切换前先解绑结束观察，再移除 item。
+    private var liveObservation: LiveItemObservation?
     private var subtitleIdentity: PlaybackItemIdentity?
     /// 字幕缓存按 identity 重置，重置 Task 串成链；新 load 先等上一次重置完成再取字幕目录，
     /// 旧重置不会清掉新目录。
@@ -344,9 +349,20 @@ public final class AVPlayerEngine:
         _ preparation: BridgePreparation,
         generation: UUID
     ) async throws -> AVPlayerItem {
-        let task = Task { [bridge] in
+        try await installReadyItem(
+            generation: generation,
+            preferences: preparation.variantPreferences
+        ) { [bridge] in
             try await preparation.prepare(using: bridge)
         }
+    }
+
+    private func installReadyItem(
+        generation: UUID,
+        preferences: AVVariantPreferences,
+        prepare: @escaping @Sendable () async throws -> PreparedPlaybackAsset
+    ) async throws -> AVPlayerItem {
+        let task = Task { try await prepare() }
         loadTask = task
         let prepared = try await task.value
         try Task.checkCancellation()
@@ -358,7 +374,7 @@ public final class AVPlayerEngine:
         loadTask = nil
         preparedAsset = prepared
         let item = AVPlayerItem(url: prepared.url)
-        item.variantPreferences = preparation.variantPreferences
+        item.variantPreferences = preferences
         player.replaceCurrentItem(with: item)
         timeline.installObservers(for: item)
         let readinessTask = Task {
@@ -485,9 +501,52 @@ public final class AVPlayerEngine:
         return true
     }
 
+    public var isLiveStreamPlaying: Bool {
+        liveObservation != nil && player.timeControlStatus != .paused
+    }
+
+    /// 直播走与点播相同的 item 安装和清理流程，重开时始终使用新清单的直播位置。
+    ///
+    /// loadGeneration 在开始、停止或失败时替换，旧 item 的结束通知不得关闭新台。
+    public func startLiveStream(
+        _ stream: LiveHLSStream,
+        onEnd: @escaping @MainActor (LiveStreamEnd) -> Void
+    ) async throws {
+        let generation = UUID()
+        try await withTaskCancellationHandler {
+            try Task.checkCancellation()
+            releaseCurrentPlayback(nextGeneration: generation)
+            timeline.clear()
+            _ = enqueueSubtitleReset()
+            do {
+                let item = try await installReadyItem(generation: generation, preferences: []) {
+                    try await LiveHLSRelay.prepare(stream, client: HTTPRangeStreamingClient())
+                }
+                readinessTask = nil
+                liveObservation = LiveItemObservation(player: player, item: item) {
+                    [weak self] reason in
+                    guard let self, loadGeneration == generation else { return }
+                    resetToIdle()
+                    onEnd(reason)
+                }
+                // 用户存下的点播倍速不适用于直播边缘，也不改写这份偏好。
+                player.playImmediately(atRate: 1)
+            } catch {
+                cancelLoad(generation: generation)
+                throw error
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in self?.cancelLoad(generation: generation) }
+        }
+    }
+
     /// 继续播放；地址将过期时改为停住并请求换源，换源后再播放。
     public func play() {
         guard player.currentItem != nil else { return }
+        if liveObservation != nil {
+            player.playImmediately(atRate: 1)
+            return
+        }
         if deferToSourceRefresh(resumesPlayback: true, targetSeconds: nil) { return }
         timeline.play()
     }
@@ -497,7 +556,11 @@ public final class AVPlayerEngine:
         pendingSourceRefresh?.resumesPlayback = false
         sourceRefreshResumesPlayback = false
         guard player.currentItem != nil else { return }
-        timeline.pause()
+        if liveObservation != nil {
+            player.pause()
+        } else {
+            timeline.pause()
+        }
     }
 
     @discardableResult
@@ -543,6 +606,7 @@ public final class AVPlayerEngine:
         nextIntent: PlaybackLoadIntent? = nil
     ) {
         loadGeneration = nextGeneration
+        liveObservation = nil
         activeSeekOperationID = nil
         subtitleSelectionObservation = nil
         subtitleToggleOperationID = nil

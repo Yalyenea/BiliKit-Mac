@@ -16,7 +16,8 @@ struct PlayerHostView: View {
     let player: SeekTrackingPlayer
     let danmakuRenderer: CoreAnimationDanmakuRenderer
     let danmakuController: DanmakuPresentationController
-    let videoModel: VideoViewModel?
+    let videoModel: VideoViewModel
+    let livePlayback: LiveStreamPlaybackModel
     let beginMomentaryPlaybackRate: ((Float) -> UUID?)?
     let endMomentaryPlaybackRate: ((UUID) -> Void)?
     let seekByTransportOffset: ((Double) -> Bool)?
@@ -39,50 +40,6 @@ struct PlayerHostView: View {
     /// 窗口常驻的宿主；见 `PlayerHostOwner`。
     let hostOwner: PlayerHostOwner
 
-    init(
-        player: SeekTrackingPlayer,
-        danmakuRenderer: CoreAnimationDanmakuRenderer,
-        danmakuController: DanmakuPresentationController,
-        videoModel: VideoViewModel? = nil,
-        beginMomentaryPlaybackRate: ((Float) -> UUID?)? = nil,
-        endMomentaryPlaybackRate: ((UUID) -> Void)? = nil,
-        seekByTransportOffset: ((Double) -> Bool)? = nil,
-        adjustVolume: ((Float) -> Float)? = nil,
-        togglePlayback: (() -> Bool?)? = nil,
-        toggleDanmaku: (() -> Bool)? = nil,
-        toggleSubtitles: (() async -> NativeSubtitleToggleResult)? = nil,
-        engagementShortcuts: PlayerEngagementShortcuts? = nil,
-        danmakuComposer: DanmakuComposerModel? = nil,
-        openDanmakuLinkedVideo: ((String) -> Void)? = nil,
-        actionMenu: PlayerActionMenuActions,
-        playbackEnd: PlayerPlaybackEndActions,
-        chapterAnnouncements: @escaping NativePlayerHostView.ChapterAnnouncementObserving,
-        timelineUpdates: (() -> AsyncStream<PlaybackTimelineSnapshot>)? = nil,
-        hdrEnvironment: PlaybackHDREnvironment,
-        hostOwner: PlayerHostOwner
-    ) {
-        self.player = player
-        self.danmakuRenderer = danmakuRenderer
-        self.danmakuController = danmakuController
-        self.videoModel = videoModel
-        self.beginMomentaryPlaybackRate = beginMomentaryPlaybackRate
-        self.endMomentaryPlaybackRate = endMomentaryPlaybackRate
-        self.seekByTransportOffset = seekByTransportOffset
-        self.adjustVolume = adjustVolume
-        self.togglePlayback = togglePlayback
-        self.toggleDanmaku = toggleDanmaku
-        self.toggleSubtitles = toggleSubtitles
-        self.engagementShortcuts = engagementShortcuts
-        self.danmakuComposer = danmakuComposer
-        self.openDanmakuLinkedVideo = openDanmakuLinkedVideo
-        self.actionMenu = actionMenu
-        self.playbackEnd = playbackEnd
-        self.chapterAnnouncements = chapterAnnouncements
-        self.timelineUpdates = timelineUpdates
-        self.hdrEnvironment = hdrEnvironment
-        self.hostOwner = hostOwner
-    }
-
     var body: some View {
         AVPlayerContainerView(
             player: player,
@@ -90,9 +47,9 @@ struct PlayerHostView: View {
             controller: danmakuController,
             blocksNativePlaybackInteraction: blocksNativePlaybackInteraction,
             keyboardFocusScope: keyboardFocusScope,
-            resumeNotice: videoModel?.resumeNotice,
+            resumeNotice: videoModel.resumeNotice,
             previewEndedNotice: previewEndedNotice,
-            restartFromBeginning: { videoModel?.restartFromBeginning() },
+            restartFromBeginning: { videoModel.restartFromBeginning() },
             beginMomentaryPlaybackRate: beginMomentaryPlaybackRate,
             endMomentaryPlaybackRate: endMomentaryPlaybackRate,
             seekByTransportOffset: seekByTransportOffset,
@@ -115,7 +72,7 @@ struct PlayerHostView: View {
             // 只有充电试看会出现这条提示，其他视频不订阅时间线：时间线按媒体时间刷新（倍速时更频繁），每次写入
             // 都会让整个播放器区域重新求值一次。
             guard let timelineUpdates,
-                let playable = videoModel?.playableVideo,
+                let playable = videoModel.playableVideo,
                 PlaybackPreviewEndPolicy.canPresentNotice(for: playable.accessNotice)
             else { return }
             let identity = PlaybackItemIdentity(
@@ -140,7 +97,7 @@ struct PlayerHostView: View {
     }
 
     private var blocksNativePlaybackInteraction: Bool {
-        guard let videoModel else { return false }
+        if livePlayback.room != nil { return livePlayback.phase != .playing }
         if videoModel.blocksProgramPlaybackInteraction { return true }
         return switch videoModel.state {
         case .loading, .loadingPage, .preparingPlayback:
@@ -151,17 +108,19 @@ struct PlayerHostView: View {
     }
 
     private var keyboardFocusScope: PlayerKeyboardFocusScope {
-        guard let videoModel, videoModel.programState != nil else { return .window }
+        if livePlayback.room != nil { return .live }
+        guard videoModel.programState != nil else { return .window }
         return .program(isReady: videoModel.presentedProgramPlayback != nil)
     }
 
     private var initialKeyboardFocusIdentity: String? {
-        videoModel?.presentedProgramPlayback.map { "program:\($0.season.id)" }
-            ?? videoModel?.presentedPlaybackIdentity?.bvid ?? videoModel?.presentedBVID
+        if let room = livePlayback.room { return "live:\(room.id)" }
+        return videoModel.presentedProgramPlayback.map { "program:\($0.season.id)" }
+            ?? videoModel.presentedPlaybackIdentity?.bvid ?? videoModel.presentedBVID
     }
 
     private var previewProjectionIdentity: String? {
-        guard let playable = videoModel?.playableVideo else { return nil }
+        guard let playable = videoModel.playableVideo else { return nil }
         let context = playable.context
         return
             "\(context.detail.bvid):\(context.selectedPage.cid):\(String(describing: playable.accessNotice))"
@@ -294,7 +253,6 @@ final class NativePlayerHostView: AVPlayerView {
         actionMenu.openDanmakuComposer = { [overlayModel] in
             overlayModel.danmakuComposer?.present()
         }
-        actionPopUpButtonMenu = actionMenu.menu
         keyboardShortcuts.onKeyboardMomentaryRateBegan = {
             [weak self] rate, pressID in
             self?.beginMomentaryPlaybackRate(rate, pressID: pressID)
@@ -375,10 +333,12 @@ final class NativePlayerHostView: AVPlayerView {
         keyboardFocusScope: PlayerKeyboardFocusScope
     ) {
         let stateChanged = blocksNativePlaybackInteraction != blocked
-        let isProgram = keyboardFocusScope != .window
+        let isProgram = keyboardFocusScope.restrictsShortcutsToPlayer
+        let menu = keyboardFocusScope == .live ? nil : actionMenu.menu
+        if actionPopUpButtonMenu !== menu { actionPopUpButtonMenu = menu }
         blocksNativePlaybackInteraction = blocked
         setAccessibilityHidden(blocked)
-        keyboardShortcuts.setPlayerFocusRoot(self, restrictsShortcutsToPlayer: isProgram)
+        keyboardShortcuts.setPlayerFocusRoot(self, scope: keyboardFocusScope)
         keyboardShortcuts.setKeyboardInputEnabled(
             !blocked && keyboardFocusScope != .program(isReady: false)
         )

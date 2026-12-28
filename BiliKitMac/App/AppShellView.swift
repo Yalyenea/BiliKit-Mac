@@ -10,8 +10,8 @@ import SwiftUI
 
 /// 描述窗口的原生 NavigationSplitView 外壳，并保留来源状态与滚动位置。
 ///
-/// 右侧只渲染历史栈顶（`AppDetailColumn`），工具栏「返回｜回到来源根页」经 coordinator 改变历史，使播放停止与视觉导航
-/// 保持同一事实来源；SwiftUI `body` 与普通样式 modifier 不承担资源生命周期。
+/// 左侧导航和顶栏共用来源与选中状态，详情和评论独立在主区右侧。主区只渲染历史栈顶，返回与重选来源都交给
+/// 导航协调器处理历史和播放会话。切换布局只改变可见性。
 struct AppShellView: View {
     @Environment(\.openURL) private var openURL
     let navigationCoordinator: AppNavigationCoordinator
@@ -19,6 +19,7 @@ struct AppShellView: View {
     let browseModel: BrowseViewModel
     let programCatalog: ProgramCatalogModel
     let videoModel: VideoViewModel
+    let livePlayback: LiveStreamPlaybackModel
     let commentsModel: PlaybackCommentsViewModel
     let danmakuModel: DanmakuControlsViewModel
     /// 播放页的分段章节；呈现的分 P 由播放页选择，停止播放时由窗口组装 reset。
@@ -54,27 +55,22 @@ struct AppShellView: View {
     let imagePipeline: NativeVideoImagePipeline
     /// 各来源网格的保活，按 `AppTab` 留住；账户变化时由本视图丢弃，关窗由窗口组装丢弃。
     let gridRetainer: NativeVideoGridRetainer
-    /// 右侧换页的转场；detail 列把自己登记为它的锚点。
+    /// 主区与右栏的换页转场。
+    ///
+    /// 主区登记锚点，切换时保持全局导航原位。
     let pageTransitions: NavigationPageTransitions
     /// 窗口的账户写入：经环境交给各来源的卡片菜单，结果胶囊盖在主区底部。
     let accountWrites: AccountWriteCoordinator
     /// 播放页点赞、投币、收藏按钮的状态；窗口写入账户变化时交给它重读。
     let engagementModel: VideoEngagementModel
     @Binding var isAuthenticationPresented: Bool
-    @State private var columnVisibility = NavigationSplitViewVisibility.all
     @State private var searchFocus = ToolbarSearchFocus()
     @State private var gridScroll = SourceGridScrollStates()
     /// 整页空间页网格的滚动位置；换空间项、换排序或搜索时回顶。
     @State private var spaceGridScroll = SpacePageGridScroll()
     /// 压栈搜索页的网格滚动位置与回顶请求，与侧栏「搜索」的分开。
     @State private var searchPageGridScroll = SourceGridScrollState()
-    /// 侧栏「收藏夹」组是否展开；只在窗口内存里，默认展开。
-    ///
-    /// 放在这里而不是侧栏里：进入、退出播放时导航侧栏会重建。
-    @State private var isFavoritesExpanded = true
-    /// 侧栏「关注」组是否展开；同收藏夹组。
-    @State private var isFollowsExpanded = true
-    /// 播放页被浏览类页面盖住时播放侧栏随导航侧栏替换而拆除；这一格留住评论的阅读位置，返回同一播放项时恢复。
+    /// 播放页被盖住或右栏收起时评论列表拆除；这一格留住评论的阅读位置，返回同一播放项时恢复。
     @State private var playbackSidebarReadingPosition = NativePlaybackSidebarReadingPosition()
     /// 动态详情侧栏的阅读位置，规则同播放页那一格；分开两格，详情页盖在播放页上挂上时不取走播放页留下的位置。
     @State private var dynamicSidebarReadingPosition = NativePlaybackSidebarReadingPosition()
@@ -82,71 +78,43 @@ struct AppShellView: View {
     @State private var dynamicDetailGridScroll = SourceGridScrollState()
 
     var body: some View {
-        NavigationSplitView(columnVisibility: $columnVisibility) {
-            // 侧栏 = 底层（导航或播放详情）+ 可选的上下文层（UP 主空间）。两层并列叠放，
-            // 各自按安全区布局；上下文层打开时底层保留状态（关闭后评论位置还在），但不可见、
-            // 不可点、对辅助功能隐藏。播放详情是 AppKit，另经 `isObscured` 设 `isHidden`：
-            // 只设透明度与 hit testing 管不到 cursor rect 和 tracking area。
-            ZStack {
-                Group {
-                    if showsPlaybackSidebar {
-                        playbackSidebar
-                    } else if case .program = navigationCoordinator.currentPlaybackIntent?.target {
-                        ProgramPlaybackSidebar(
-                            model: videoModel,
-                            imageLoader: imagePipeline,
-                            onSelectEpisode: navigationCoordinator.openPlayback
-                        )
-                    } else if navigationCoordinator.currentDynamicDetailID != nil {
-                        dynamicDetailSidebar
-                    } else {
-                        AppNavigationSidebar(
-                            sections: sources.sections,
-                            selection: sidebarSelection,
-                            favoriteFolderList: favoriteFolderList,
-                            isFavoritesExpanded: $isFavoritesExpanded,
-                            followGroupList: followGroupList,
-                            isFollowsExpanded: $isFollowsExpanded,
-                            // 点当前来源的行回到它的根页；已在根页时 `goHome` 不动作。
-                            onReselect: navigationCoordinator.goHome,
-                            accountScope: historyAccountScope,
-                            accountState: authenticationModel.accountPresentationState,
-                            imagePipeline: imagePipeline,
-                            dynamicUnread: dynamicUnread,
-                            onPresentAuthentication: {
-                                isAuthenticationPresented = true
-                            }
-                        )
-                    }
-                }
-                .id(sidebarContextID)
-                .opacity(isSidebarContextOpen ? 0 : 1)
-                .allowsHitTesting(!isSidebarContextOpen)
-                .accessibilityHidden(isSidebarContextOpen)
-
-                // 进出动画由侧栏图层上的 `push` 转场负责（`NavigationPageTransitions.performSidebarContext`），
-                // 这里不加 SwiftUI 动画。
-                sidebarContextLayer
+        AppSourceNavigation(
+            navigation: navigationCoordinator,
+            sources: sources,
+            selection: sidebarSelection,
+            favoriteFolderList: favoriteFolderList,
+            followGroupList: followGroupList,
+            accountState: authenticationModel.accountPresentationState,
+            imagePipeline: imagePipeline,
+            dynamicUnread: dynamicUnread,
+            onPresentAuthentication: { isAuthenticationPresented = true },
+            isSearching: showsSearchField,
+            search: focusSearch
+        ) {
+            AppContentSplit(
+                navigation: navigationCoordinator,
+                isEditingComment: isEditingComment
+            ) {
+                AppDetailColumn(
+                    navigationCoordinator: navigationCoordinator,
+                    accountWrites: accountWrites,
+                    pageTransitions: pageTransitions,
+                    rootTitle: sources[navigationCoordinator.selectedTab].title,
+                    root: { selectedSourceRoot },
+                    playback: { playbackDestination },
+                    space: { spacePage },
+                    search: { searchPage },
+                    dynamic: { dynamicDetailPage }
+                )
+            } panel: { panel, dismissOverlay in
+                contextPanel(panel, dismissOverlay: dismissOverlay)
             }
-            // 浏览与播放各自记住用户拖出的宽度；挂在 ZStack 上而不是随进出播放重建的 Group 里。
-            .background(SidebarWidthRestorer(mode: sidebarColumnMode))
-            .navigationSplitViewColumnWidth(
-                min: sidebarColumnMode.minimumWidth,
-                ideal: sidebarColumnMode.idealWidth,
-                max: sidebarColumnMode.maximumWidth
-            )
-        } detail: {
-            AppDetailColumn(
-                navigationCoordinator: navigationCoordinator,
-                accountWrites: accountWrites,
-                pageTransitions: pageTransitions,
-                rootTitle: sources[navigationCoordinator.selectedTab].title,
-                root: { selectedSourceRoot },
-                playback: { playbackDestination },
-                space: { spacePage },
-                search: { searchPage },
-                dynamic: { dynamicDetailPage }
-            )
+        }
+        // 这三项是全局导航的数据，首次加载不依赖侧栏是否挂载。
+        .task(id: authenticationModel.sessionScope) {
+            favoriteFolderList.synchronize()
+            followGroupList.synchronize()
+            await dynamicUnread.refreshForAccountChange()
         }
         // 来源网格、相关推荐横排与它们的卡片菜单都在这棵树里；写入口只转发意图，门槛与请求在 `AccountWriteCoordinator`。
         .environment(\.videoCardAccountWriting, accountWriting)
@@ -165,7 +133,7 @@ struct AppShellView: View {
             )
         )
         .focusedSceneValue(\.showsArticleReader, showsArticleReader)
-        .frame(minWidth: 760, minHeight: 560)
+        .frame(minWidth: AppWindowLayout.minimumWidth, minHeight: AppWindowLayout.minimumHeight)
         .sheet(isPresented: $isAuthenticationPresented) {
             AuthenticationView(model: authenticationModel)
         }
@@ -195,6 +163,14 @@ struct AppShellView: View {
             guard previousCriteria != criteria else { return }
             scrollToTop(.search)
         }
+        .onChange(of: navigationCoordinator.contextPanel) { _, panel in
+            if panel != .live { dynamicSession.liveRooms.leaveSidebar() }
+        }
+        .onChange(of: livePlayback.phase) { _, phase in
+            if phase == .ended, let room = livePlayback.room {
+                dynamicSession.liveRooms.roomEnded(room)
+            }
+        }
         .onChange(of: showsSearchField) { _, showsField in
             if !showsField { searchFocus.cancel() }
         }
@@ -203,7 +179,7 @@ struct AppShellView: View {
                 scrollToTop(tab)
             }
         }
-        .onChange(of: historyAccountScope) { previousScope, scope in
+        .onChange(of: authenticationModel.sessionScope) { previousScope, scope in
             guard AccountSessionScope.isResolvedChange(from: previousScope, to: scope)
             else {
                 return
@@ -320,11 +296,14 @@ struct AppShellView: View {
         )
     }
 
-    /// 侧栏的选择值：读写都经来源描述映射，选中的条目记在来源自己的模型里，侧栏重建后照样恢复高亮。
+    /// 侧栏和顶栏都读取来源模型的选择，切换布局不会切换来源。
     private var sidebarSelection: Binding<AppSidebarSelection> {
         Binding(
             get: { sources.sidebarSelection(for: navigationCoordinator.selectedTab) },
-            set: { sources.select($0, in: navigationCoordinator) }
+            set: { selection in
+                sources.select(selection, in: navigationCoordinator)
+                if selection == .source(.search) { searchFocus.request() }
+            }
         )
     }
 
@@ -334,20 +313,55 @@ struct AppShellView: View {
             && navigationCoordinator.dynamicDetailPage.hasReadableArticle
     }
 
-    private var sidebarContextID: String {
-        if showsPlaybackSidebar { return "playback" }
-        if case .program = navigationCoordinator.currentPlaybackIntent?.target { return "program" }
-        return navigationCoordinator.currentDynamicDetailID == nil ? "navigation" : "dynamicDetail"
+    private func isEditingComment(_ panel: AppContextPanel?) -> Bool {
+        switch panel {
+        case .video: commentWrite.isExpanded
+        case .discussion: dynamicCommentWrite.isExpanded
+        case .program, .live, nil: false
+        }
     }
 
-    private var showsPlaybackSidebar: Bool {
-        guard let intent = navigationCoordinator.currentPlaybackIntent, case .video = intent.target
-        else { return false }
-        return true
-    }
+    /// UP 主预览在右栏局部覆盖详情。
+    ///
+    /// 底层 AppKit 列表还需经 isObscured 隐藏，透明度不会关闭跟踪区域。
+    private func contextPanel(_ panel: AppContextPanel?, dismissOverlay: (() -> Void)?) -> some View
+    {
+        ZStack {
+            Group {
+                switch panel {
+                case .video:
+                    playbackSidebar
+                case .program:
+                    ProgramPlaybackSidebar(
+                        model: videoModel,
+                        imageLoader: imagePipeline,
+                        dismissOverlay: dismissOverlay,
+                        onSelectEpisode: navigationCoordinator.openPlayback
+                    )
+                case .live:
+                    FollowedLiveRoomsSidebar(
+                        model: dynamicSession.liveRooms,
+                        currentRoom: livePlayback.room,
+                        imageLoader: imagePipeline,
+                        onOpen: { room in
+                            dismissOverlay?()
+                            navigationCoordinator.openPlayback(
+                                PlaybackSelectionIntent(liveRoom: room)
+                            )
+                        }
+                    )
+                case .discussion:
+                    dynamicDetailSidebar
+                case nil:
+                    EmptyView()
+                }
+            }
+            .opacity(isSidebarContextOpen ? 0 : 1)
+            .allowsHitTesting(!isSidebarContextOpen)
+            .accessibilityHidden(isSidebarContextOpen)
 
-    private var historyAccountScope: AccountSessionScope {
-        authenticationModel.sessionScope
+            sidebarContextLayer
+        }
     }
 
     /// 各来源内容整体替换的代次（语义见 `AppSourceDescriptor.refreshGeneration`）；某来源前进时只把它自己的网格
@@ -590,7 +604,17 @@ struct AppShellView: View {
         .ignoresSafeArea(.container, edges: .top)
     }
 
-    private var playbackDestination: PlaybackDestinationView {
+    @ViewBuilder
+    private var playbackDestination: some View {
+        if let room = livePlayback.room {
+            LiveStreamPlayerView(model: livePlayback, room: room) { playerContent }
+                .historyPageBackground()
+        } else {
+            recordedPlayback
+        }
+    }
+
+    private var recordedPlayback: PlaybackDestinationView {
         PlaybackDestinationView(
             model: videoModel,
             danmakuModel: danmakuModel,
@@ -630,13 +654,6 @@ struct AppShellView: View {
                 onClose: navigationCoordinator.dismissSidebarContext
             )
         }
-    }
-
-    // 浏览态与播放态共用一列：ideal 只在首次布局生效，切换状态时宽度被夹进新范围，
-    // 因此进入播放时侧栏宽度等于播放态最小值；更宽由用户自行拖动。动态详情的侧栏也是评论，按播放态。
-    private var sidebarColumnMode: SidebarColumnMode {
-        showsPlaybackSidebar || navigationCoordinator.currentDynamicDetailID != nil
-            ? .playback : .browsing
     }
 
     private var commentLinkOpener: CommentLinkOpener {
@@ -687,6 +704,9 @@ struct AppShellView: View {
                 session: dynamicSession,
                 accountState: authenticationModel.accountPresentationState,
                 gridHost: gridHost(.dynamic),
+                onOpenLiveRoom: {
+                    navigationCoordinator.openPlayback(PlaybackSelectionIntent(liveRoom: $0))
+                },
                 onSelectVideo: navigationCoordinator.openPlayback,
                 onOpenSpace: { navigationCoordinator.openUploaderSpacePage(owner: $0) },
                 onOpenLink: { commentLinkOpener.open(commentLinkRouter($0)) },
@@ -764,18 +784,5 @@ private struct SourceGridScrollStates {
     subscript(tab: AppTab) -> SourceGridScrollState {
         get { states[tab] ?? SourceGridScrollState() }
         set { states[tab] = newValue }
-    }
-}
-
-extension View {
-    /// 历史页（播放页、整页空间页、动态详情等）的不透明窗口底色，延伸到工具栏与侧栏下方。
-    ///
-    /// macOS 没有给页面设底色的接口，页面本身透明，所以自铺。换页转场让移动的历史页叠在不动的那一页上滑，也靠这层
-    /// 不透明；新增历史页类型都要铺它（见 ARCHITECTURE「播放页布局」）。
-    func historyPageBackground() -> some View {
-        background {
-            Color(nsColor: .windowBackgroundColor)
-                .ignoresSafeArea()
-        }
     }
 }

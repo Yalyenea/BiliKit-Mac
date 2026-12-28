@@ -2,14 +2,15 @@ import BiliModels
 import BiliVideoCollectionUI
 import SwiftUI
 
-/// 正片下方的作品、当前集和选集操作；读取节目与选中状态，通过调用方换集。
+/// 正片下方的作品与相邻集操作。
+///
+/// 持有简介浮层状态，换集交给播放页。
 struct ProgramNowPlayingBar: View {
     @Environment(\.locale) private var locale
     @State private var isSynopsisPresented = false
     let season: ProgramSeason
     let episode: ProgramEpisode
     let isPreview: Bool
-    let selectionState: ProgramEpisodeSelectionState
     let imageLoader: any NativeVideoImageLoading
     let onSelect: (ProgramEpisode) -> Void
 
@@ -112,16 +113,6 @@ struct ProgramNowPlayingBar: View {
                 .buttonStyle(.bordered)
                 .help(hint)
                 .accessibilityHint(destination)
-                .fixedSize()
-            }
-            if !season.episodes.isEmpty {
-                ProgramEpisodePickerButton(
-                    season: season,
-                    selectedEpisodeID: episode.id,
-                    selectionState: selectionState,
-                    imageLoader: imageLoader,
-                    onSelect: onSelect
-                )
                 .fixedSize()
             }
             if let next {
@@ -282,61 +273,5 @@ struct ProgramSynopsisPopover: View {
             .font(.callout)
             .textSelection(.enabled)
             .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-/// 复用侧栏选集的原生弹出面板；只持有面板显隐，选择经外层打开。
-struct ProgramEpisodePickerButton: View {
-    @Environment(\.locale) private var locale
-    @State private var isPresented = false
-    let season: ProgramSeason
-    let selectedEpisodeID: Int64?
-    let selectionState: ProgramEpisodeSelectionState
-    let imageLoader: any NativeVideoImageLoading
-    let onSelect: (ProgramEpisode) -> Void
-
-    private static let width: CGFloat = 320
-    private static let maximumHeight: CGFloat = 432
-    private static let headerHeight: CGFloat = 48
-    /// 每个条目预留两行标题和一行资料；长列表达到上限后滚动。
-    private static let rowHeightAllowance: CGFloat = 64
-
-    var body: some View {
-        let label = ProgramPlaybackText.localized("选集", locale: locale)
-        Button {
-            isPresented = true
-        } label: {
-            Label(label, systemImage: "list.bullet.rectangle")
-        }
-        .buttonStyle(.bordered)
-        .help(label)
-        .popover(isPresented: $isPresented, arrowEdge: .top) {
-            ProgramEpisodeSidebarContent(
-                season: season,
-                selectedEpisodeID: selectedEpisodeID,
-                selectionState: selectionState,
-                imageLoader: imageLoader,
-                showsWorkHeader: false,
-                onSelectEpisode: selectEpisode
-            )
-            .frame(
-                width: Self.width,
-                height: min(
-                    Self.maximumHeight,
-                    Self.headerHeight + CGFloat(season.episodes.count) * Self.rowHeightAllowance
-                )
-            )
-        }
-    }
-
-    private func selectEpisode(_ id: Int64) {
-        // 当前集在选集里仍可按下，用于关闭面板，播放位置留给当前播放器。
-        if id == selectedEpisodeID {
-            isPresented = false
-            return
-        }
-        guard let episode = season.episodes.first(where: { $0.id == id }) else { return }
-        isPresented = false
-        onSelect(episode)
     }
 }

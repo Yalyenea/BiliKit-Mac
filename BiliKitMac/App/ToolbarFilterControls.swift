@@ -1,3 +1,4 @@
+import BiliUI
 import Foundation
 import SwiftUI
 
@@ -33,7 +34,7 @@ struct ToolbarSortMenu<Option: Hashable & Identifiable>: View {
             } icon: {
                 Image(systemName: "arrow.up.arrow.down")
             }
-            .labelStyle(.titleAndIcon)
+            .adaptiveToolbarLabel()
         }
         .help(help)
     }
@@ -94,7 +95,7 @@ struct ToolbarFilterButton<Selection: Equatable, Popover: View>: View {
                         : "line.3.horizontal.decrease.circle.fill"
                 )
             }
-            .labelStyle(.titleAndIcon)
+            .adaptiveToolbarLabel()
         }
         .accessibilityValue(Text(AppStrings.localized("已启用 \(count) 项", locale: locale)))
         .help(help)

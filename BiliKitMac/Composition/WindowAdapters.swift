@@ -36,6 +36,8 @@ struct WindowAdapters {
     let commentRepository: any CommentRepository
     /// 关注动态流；生产实现走窗口 API 的账户读取。
     let dynamicFeedRepository: any DynamicFeedRepository
+    /// 房间取流只请求匿名播放许可，不向直播域名提供账户信息。
+    let liveStreamRepository: any LiveStreamRepository
     /// 专栏正文；生产实现走窗口 API 的账户读取。
     let dynamicArticleRepository: any DynamicArticleRepository
     let historyRepository: any WatchHistoryRepository
@@ -68,6 +70,8 @@ struct WindowAdapters {
     let authenticationQRCodeProvider: any AuthenticationQRCodeProviding
     /// 窗口唯一的播放控制；视频模型、播放器视图、弹幕、Now Playing 与观看进度必须指向同一个播放器。
     let playback: any PlaybackControlling
+    /// 窗口把同一个播放器与常驻宿主交给直播入口，媒体就绪后还需等待画面呈现。
+    let makeLivePlayer: @MainActor (PlayerHostOwner) -> any LiveStreamPlaying
     /// 同一个播放器的时间线：此刻的快照与订阅（章节模型据此维护当前章节）。
     let playbackTimeline: any PlaybackTimelineProviding
     /// 播放附带的账户读取（字幕目录）发现的凭据失效；每构造一个视频模型调用一次，只有最新的流收到事件。
@@ -171,6 +175,7 @@ extension WindowAdapters {
             uploaderVideoRepository: contentRepository,
             commentRepository: BiliCommentRepository(client: api),
             dynamicFeedRepository: BiliDynamicFeedRepository(client: api),
+            liveStreamRepository: BiliLiveStreamRepository(client: api),
             dynamicArticleRepository: BiliDynamicArticleRepository(client: api),
             historyRepository: BiliWatchHistoryRepository(client: api),
             watchLaterRepository: BiliWatchLaterRepository(client: api),
@@ -194,6 +199,7 @@ extension WindowAdapters {
                 service: authenticationService
             ),
             playback: playerEngine,
+            makeLivePlayer: { WindowLivePlayer(engine: playerEngine, host: $0) },
             playbackTimeline: playerEngine,
             makePlaybackAuthenticationInvalidations: subtitleAuthenticationInvalidations.makeStream,
             danmakuPresentation: danmaku.session,
@@ -211,6 +217,7 @@ extension WindowAdapters {
                         danmakuRenderer: danmaku.renderer,
                         danmakuController: danmaku.controller,
                         videoModel: videoModel,
+                        livePlayback: playerWindow.livePlayback,
                         beginMomentaryPlaybackRate: { rate in
                             try? playerEngine.beginMomentaryPlaybackRate(Double(rate))
                         },
@@ -292,6 +299,7 @@ extension WindowAdapters {
 /// 的自动连播经 `continuePlayback` 走与侧栏选分 P、选集相同的导航意图，但保留侧栏上下文层；播放器的 AppKit 宿主归窗口
 /// 的 `playerHost`，关窗时由窗口组装关闭。
 struct PlayerWindowContext {
+    let livePlayback: LiveStreamPlaybackModel
     let imagePipeline: NativeVideoImagePipeline
     let openVideo: @MainActor (_ bvid: String) -> Void
     let canWriteAccount: @MainActor () -> Bool

@@ -22,7 +22,7 @@ public struct AuthenticationView: View {
                     .accessibilityAddTraits(.isHeader)
 
                 stage
-                    .frame(maxWidth: .infinity, minHeight: Layout.stageHeight)
+                    .frame(maxWidth: .infinity, minHeight: stageHeight)
             }
             .padding(Layout.contentInset)
 
@@ -53,6 +53,11 @@ public struct AuthenticationView: View {
         .onDisappear {
             model.cancelPresentedLoginWork()
         }
+    }
+
+    private var stageHeight: CGFloat {
+        if case .signedIn = model.state { return Layout.signedInStageHeight }
+        return Layout.stageHeight
     }
 
     @ViewBuilder private var stage: some View {
@@ -279,6 +284,7 @@ private struct CredentialRemoval {
 private enum Layout {
     static let sheetWidth: CGFloat = 448
     static let stageHeight: CGFloat = 328
+    static let signedInStageHeight: CGFloat = 180
     static let contentInset: CGFloat = 24
     static let footerInset: CGFloat = 14
     static let titleSpacing: CGFloat = 8

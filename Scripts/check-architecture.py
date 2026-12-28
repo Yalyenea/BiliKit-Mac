@@ -142,6 +142,8 @@ SCOPES = {
 
 # 单个文件额外允许的模块：每一项都是有明确理由的宿主或适配点。
 EXTRA_ALLOWED = {
+    # 播放页与窗口根视图的模型观察随视图挂载和卸载，不依赖视图重绘。
+    f"{SOURCES}/BiliUI/MountedModelObservation.swift": {"Observation"},
     # App 壳里搜索、稍后再看与收藏夹条件或账户投影（会话 scope、账户呈现状态）的使用点：搜索与稍后再看工具栏的排序与
     # 筛选、收藏夹的排序（SearchToolbarControls、WatchLaterToolbarControls、FavoritesToolbarControls、FollowsToolbarControls；搜索与稍后再看共用的时长档标题与日期筛选错误文案在
     # SearchToolbarControls，各工具栏共用的菜单、按钮与弹窗外壳在不依赖 Application 的 ToolbarFilterControls）、搜索提交后的回顶（AppShellView），侧栏账号行与收藏夹列表按账户范围对齐（AppSidebarViews）、资料库来源
@@ -155,10 +157,15 @@ EXTRA_ALLOWED = {
     # AppKit 集合视图。
     # App 壳持有窗口的评论 ViewModel 与写入模型并交给播放页（AppRootView、AppShellView），评论图片预览由 AppShellView
     # 按播放页交出的图集发起。
-    "BiliKitMac/App/AppRootView.swift": {"BiliApplication", "BiliCommentsUI"},
+    "BiliKitMac/App/AppRootView.swift": {"BiliApplication", "BiliCommentsUI", "BiliUI"},
     # AppShellView 还把窗口的账户写入协调者包成 BiliUI 的卡片写入口（`VideoCardAccountWriting`，经环境交给各来源的卡片
     # 菜单）；右侧的 AppDetailColumn 宿主 BiliUI 的写入结果胶囊（`AccountWriteStatusCapsule`）。
     "BiliKitMac/App/AppDetailColumn.swift": {"BiliUI"},
+    # 标题栏和搜索页经 BiliUI 把标题栏中间的位置留给当前导航方式。
+    "BiliKitMac/App/AppTopNavigationBar.swift": {"BiliUI"},
+    # 窗口决定工具栏标签的宽窄，筛选和视频操作共用 BiliUI 的自适应标签。
+    "BiliKitMac/App/AppContentSplit.swift": {"BiliUI"},
+    "BiliKitMac/App/ToolbarFilterControls.swift": {"BiliUI"},
     "BiliKitMac/App/AppShellView.swift": {"BiliApplication", "BiliCommentsUI", "BiliUI", "BiliVideoCollectionUI"},
     "BiliKitMac/App/AppSidebarViews.swift": {"BiliApplication"},
     # 动态详情页由 App 把 Library 的主区与 VideoDetail 的评论侧栏配成一页：主区接网格的宿主依赖，侧栏接评论资源解析器、
@@ -168,7 +175,7 @@ EXTRA_ALLOWED = {
     # 空间动态配成一页：动态页签只在已登录时加载（账户投影），按 UP 主的 MID 换人，两个页签各接网格的宿主依赖。
     "BiliKitMac/App/CommentImagePreviewRouting.swift": {"BiliCommentsUI"},
     "BiliKitMac/App/SpacePageDestinationView.swift": {"BiliApplication", "BiliModels", "BiliVideoCollectionUI"},
-    "BiliKitMac/App/AppSourceRootViews.swift": {"BiliApplication", "BiliVideoCollectionUI"},
+    "BiliKitMac/App/AppSourceRootViews.swift": {"BiliApplication", "BiliUI", "BiliVideoCollectionUI"},
     # 搜索结果条件条读取已提交的搜索词与冻结的日期范围，用于准确显示并撤销已应用的筛选。
     "BiliKitMac/App/SearchResultsContext.swift": {"BiliApplication"},
     "BiliKitMac/App/SearchToolbarControls.swift": {"BiliApplication"},
@@ -176,9 +183,9 @@ EXTRA_ALLOWED = {
     "BiliKitMac/App/FavoritesToolbarControls.swift": {"BiliApplication"},
     "BiliKitMac/App/FollowsToolbarControls.swift": {"BiliApplication"},
     # 动态工具栏的「全部／视频」分段控件按 BiliModels 的列表种类（`DynamicFeedFilter`）选择。
-    "BiliKitMac/App/DynamicToolbarControls.swift": {"BiliModels"},
+    "BiliKitMac/App/DynamicToolbarControls.swift": {"BiliModels", "BiliUI"},
     # 观看历史工具栏的「全部／视频／专栏」分段控件按 BiliModels 的分类（`WatchHistoryFilter`）选择。
-    "BiliKitMac/App/WatchHistoryToolbarControls.swift": {"BiliModels"},
+    "BiliKitMac/App/WatchHistoryToolbarControls.swift": {"BiliModels", "BiliUI"},
     # 观看进度连接、播放器宿主与网格、侧栏共用同一份通知观察集合（NativeVideoNotificationObservers）；
     # 图片管线在 NativeVideoImageLoadingPorts 实现卡片取图 port（NativeVideoImageLoading）；侧栏账号头像
     # （AccountAvatarImage）的 SwiftUI 淡入与评论图片预览共用 NativeImageFadeTransition；同一文件还实现弹幕关联视频
@@ -191,6 +198,8 @@ EXTRA_ALLOWED = {
     "BiliKitMac/Platform/AccountAvatarImage.swift": {"BiliVideoCollectionUI"},
     # 播放器宿主的 SwiftUI representable：配置 AVPlayerView 子类（AVKit），接收弹幕 renderer 与 controller、播放引擎的字幕切换结果。
     "BiliKitMac/Platform/AVPlayerContainerView.swift": {"AVKit", "BiliDanmaku", "BiliPlayback"},
+    # 窗口直播入口只观察 AVPlayerView 的首帧，播放器与清单连接仍由 BiliPlayback 持有。
+    "BiliKitMac/Platform/WindowLivePlayer.swift": {"AVKit", "BiliPlayback"},
     "BiliKitMac/Platform/AppUpdater.swift": {"Sparkle"},
     # 专栏正文字号偏好是进程级、所有窗口的阅读栏与「显示」菜单共同观察的状态。
     "BiliKitMac/Platform/ArticleReaderFontSizeStore.swift": {"Observation"},

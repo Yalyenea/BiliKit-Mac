@@ -28,8 +28,8 @@ struct ProgramPosterGridView: View {
     @State private var observedOffset: CGFloat?
     @State private var observedResetID: UInt64?
 
-    /// 目录分类栏与网格共用横向边距，分类控制和第一列海报对齐。
-    static let contentInset: CGFloat = 20
+    /// 目录与搜索海报都对齐视频网格的首列。
+    static let contentInset = CardGridGeometry.video.contentPadding
 
     var body: some View {
         ScrollView {
@@ -203,9 +203,9 @@ struct ProgramPosterGridSkeleton: View {
 private struct ProgramPosterGridLayout<Content: View>: View {
     @ViewBuilder let content: () -> Content
 
-    private static var cardMinimumWidth: CGFloat { 132 }
-    private static var columnSpacing: CGFloat { 14 }
-    private static var rowSpacing: CGFloat { 16 }
+    private static var cardMinimumWidth: CGFloat { 148 }
+    private static var columnSpacing: CGFloat { 18 }
+    private static var rowSpacing: CGFloat { 20 }
 
     var body: some View {
         LazyVGrid(
@@ -221,7 +221,8 @@ private struct ProgramPosterGridLayout<Content: View>: View {
             content: content
         )
         .scrollTargetLayout()
-        .padding(ProgramPosterGridView.contentInset)
+        .padding([.horizontal, .bottom], ProgramPosterGridView.contentInset)
+        .padding(.top, CardGridGeometry.topContentPadding)
     }
 }
 

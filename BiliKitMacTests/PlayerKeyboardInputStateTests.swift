@@ -150,7 +150,7 @@ struct PlayerKeyboardInputStateTests {
 
     @Test
     @MainActor
-    func regularPlaybackYieldsToFocusedCommentActions() throws {
+    func playbackYieldsToFocusedCommentActionsAndLiveExcludesTheComposer() throws {
         let shortcuts = PlayerKeyboardShortcutController()
         let content = NSView()
         let window = NSWindow(
@@ -163,7 +163,7 @@ struct PlayerKeyboardInputStateTests {
         let player = NSView()
         content.addSubview(player)
         shortcuts.anchorView = player
-        shortcuts.setPlayerFocusRoot(player, restrictsShortcutsToPlayer: false)
+        shortcuts.setPlayerFocusRoot(player, scope: .window)
         let pagerButton = FocusableCommentButton()
         content.addSubview(pagerButton)
         let threadAction = FocusableCommentAction()
@@ -221,6 +221,11 @@ struct PlayerKeyboardInputStateTests {
         #expect(playbackToggles == 1)
         #expect(composerOpens == 1)
 
+        shortcuts.setPlayerFocusRoot(player, scope: .live)
+        try sendActivationKeys()
+        #expect(playbackToggles == 2)
+        #expect(composerOpens == 1)
+
         let readOnlyText = NSTextView()
         readOnlyText.isEditable = false
         content.addSubview(readOnlyText)
@@ -254,7 +259,7 @@ struct PlayerKeyboardInputStateTests {
 
         #expect(window.makeFirstResponder(sidebar))
         #expect(!shortcuts.yieldsToFocusedResponder(in: window))
-        shortcuts.setPlayerFocusRoot(player, restrictsShortcutsToPlayer: true)
+        shortcuts.setPlayerFocusRoot(player, scope: .program(isReady: true))
         #expect(shortcuts.yieldsToFocusedResponder(in: window))
 
         #expect(window.makeFirstResponder(playerControl))

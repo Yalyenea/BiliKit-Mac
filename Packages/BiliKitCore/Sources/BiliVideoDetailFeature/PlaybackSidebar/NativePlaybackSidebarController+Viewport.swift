@@ -90,7 +90,18 @@ extension NativePlaybackSidebarController {
         }
     }
 
-    /// 语义锚点：视野内最靠上的条目及其顶边到视口顶边的距离，或者视口贴底。
+    /// 可读区域的顶边。
+    ///
+    /// 工具栏下面的内容也在 documentVisibleRect 里，重开右栏时这段遮挡可能已经变化。
+    private var visibleTop: CGFloat {
+        let scroll = rootView.scrollView
+        return NativeVideoScrollCoordinateSpace.logicalOffset(
+            physicalOffset: scroll.documentVisibleRect.minY,
+            leadingInset: scroll.contentInsets.top
+        )
+    }
+
+    /// 语义锚点：视野内最靠上的条目及其顶边到可读区域顶边的距离，或者视口贴底。
     ///
     /// 布局变化（追加、改宽度、精测）前捕获，变化后按条目的新位置恢复，阅读位置不随上方内容的高度变化跳动。
     struct Anchor {
@@ -104,6 +115,7 @@ extension NativePlaybackSidebarController {
     ) -> Anchor? {
         collectionView.layoutSubtreeIfNeeded()
         let viewport = rootView.scrollView.documentVisibleRect
+        let top = visibleTop
         let wasPinnedToBottom =
             allowsBottomFollowing
             && NativePlaybackSidebarAnchorPolicy.isBottomPinned(
@@ -114,7 +126,7 @@ extension NativePlaybackSidebarController {
             .compactMap { indexPath -> (NativePlaybackSidebarItemID, NSRect)? in
                 guard let itemID = dataSource?.itemIdentifier(for: indexPath),
                     let attributes = layout.layoutAttributesForItem(at: indexPath),
-                    attributes.frame.intersects(viewport)
+                    attributes.frame.intersects(viewport), attributes.frame.maxY > top
                 else { return nil }
                 return (itemID, attributes.frame)
             }
@@ -123,7 +135,7 @@ extension NativePlaybackSidebarController {
             .map {
                 Anchor(
                     itemID: $0.0,
-                    relativeY: $0.1.minY - viewport.minY,
+                    relativeY: $0.1.minY - top,
                     wasPinnedToBottom: wasPinnedToBottom
                 )
             }
@@ -137,13 +149,7 @@ extension NativePlaybackSidebarController {
         guard let indexPath = dataSource?.indexPath(for: anchor.itemID),
             let attributes = layout.layoutAttributesForItem(at: indexPath)
         else { return }
-        let physicalOffset = attributes.frame.minY - anchor.relativeY
-        scroll(
-            to: NativeVideoScrollCoordinateSpace.logicalOffset(
-                physicalOffset: physicalOffset,
-                leadingInset: rootView.scrollView.contentInsets.top
-            )
-        )
+        scroll(to: attributes.frame.minY - anchor.relativeY)
     }
 
     func synchronizeDocumentFrame() {
@@ -249,9 +255,6 @@ extension NativePlaybackSidebarController {
             pendingThreadAlignment = nil
             return
         }
-        let visibleTop =
-            rootView.scrollView.documentVisibleRect.minY
-            + max(0, rootView.scrollView.contentInsets.top)
         pendingThreadAlignment = NativePlaybackSidebarThreadAlignment(
             itemID: itemID,
             target: edgeY < visibleTop

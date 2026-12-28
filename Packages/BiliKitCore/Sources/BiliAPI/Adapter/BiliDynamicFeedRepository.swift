@@ -1,7 +1,7 @@
 import BiliApplication
 import BiliModels
 
-/// `DynamicFeedRepository` 与 `DynamicItemRepository` 的 B 站实现：只按账户读取动态流、新动态数与单条动态，
+/// `DynamicFeedRepository` 与 `DynamicItemRepository` 的 B 站实现：只按账户读取动态流、关注开播名单、新动态数与单条动态，
 /// 错误经内容域映射。
 ///
 /// 无状态。
@@ -14,6 +14,10 @@ public struct BiliDynamicFeedRepository: DynamicFeedRepository, DynamicItemRepos
 
     public func page(_ cursor: DynamicFeedCursor) async throws -> DynamicFeedRemotePage {
         try await mapped { try await client.dynamicFeedPage(cursor) }
+    }
+
+    public func followedLiveRooms() async throws -> [FollowedLiveRoom] {
+        try await mapped { try await client.followedLiveRooms() }
     }
 
     public func unreadCount() async throws -> Int {

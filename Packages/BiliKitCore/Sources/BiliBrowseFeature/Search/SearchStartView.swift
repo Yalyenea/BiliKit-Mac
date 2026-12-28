@@ -15,9 +15,9 @@ enum SearchStartLayout {
     static let trendingMinimumColumnWidth: CGFloat = 300
     static let trendingColumnSpacing: CGFloat = 24
     static let trendingRowSpacing: CGFloat = 2
-    static let trendingRowMinimumHeight: CGFloat = 34
+    static let trendingRowMinimumHeight: CGFloat = 38
     static let trendingRowHorizontalPadding: CGFloat = 8
-    static let trendingRowCornerRadius: CGFloat = 6
+    static let trendingRowCornerRadius: CGFloat = 8
     static let trendingRankWidth: CGFloat = 22
     static let trendingIconHeight: CGFloat = 14
     /// 前几名的序号用强调色。
@@ -201,7 +201,7 @@ private struct TrendingSearchRow: View {
                 Text(rank, format: .number)
                     .monospacedDigit()
                     .font(.callout.weight(isLeadingRank ? .semibold : .regular))
-                    .foregroundStyle(isLeadingRank ? .primary : .secondary)
+                    .foregroundStyle(isLeadingRank ? Color.accentColor : .secondary)
                     .frame(width: SearchStartLayout.trendingRankWidth, alignment: .trailing)
                 Text(keyword.displayName)
                     .lineLimit(1)

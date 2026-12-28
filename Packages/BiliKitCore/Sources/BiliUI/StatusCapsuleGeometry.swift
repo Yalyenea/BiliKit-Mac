@@ -18,6 +18,20 @@ extension View {
     package func statusCapsuleChrome() -> some View {
         font(.callout)
             .padding(StatusCapsuleGeometry.contentPadding)
-            .background(.regularMaterial, in: Capsule())
+            .floatingGlassCapsule()
+    }
+}
+
+extension View {
+    /// 悬浮页码、图片预览和状态提示共用的胶囊背景。
+    ///
+    /// 只用于悬浮控件，正文不叠加材质。
+    @ViewBuilder
+    public func floatingGlassCapsule() -> some View {
+        if #available(macOS 26.0, *) {
+            glassEffect(.regular, in: .capsule)
+        } else {
+            background(.regularMaterial, in: Capsule())
+        }
     }
 }

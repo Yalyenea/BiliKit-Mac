@@ -40,7 +40,7 @@ public struct DynamicFeedRemotePage: Sendable, Equatable {
     }
 }
 
-/// 关注动态流、空间动态与新动态数的读取 port；都只按账户读取，本地无凭据时失败、不匿名回退（空间动态未登录时接口返回
+/// 关注动态流、空间动态、新动态数与关注开播名单的读取 port；都只按账户读取，本地无凭据时失败、不匿名回退（空间动态未登录时接口返回
 /// 空列表而不是错误，匿名请求会被误读成“没有动态”）。
 ///
 /// 实现是 BiliAPI 的 `BiliDynamicFeedRepository`；失败抛出 `ContentApplicationError`，取消原样传播。
@@ -48,6 +48,9 @@ public protocol DynamicFeedRepository: Sendable {
     func page(_ cursor: DynamicFeedCursor) async throws -> DynamicFeedRemotePage
     /// 上次读取动态流之后的新动态数；读取动态流后服务端把它清零（实测）。
     func unreadCount() async throws -> Int
+
+    /// 只返回当前账户关注且正在直播的房间。打开名单时读取，不并入时间线，不请求未读数。
+    func followedLiveRooms() async throws -> [FollowedLiveRoom]
 }
 
 /// 动态流的读取规则：到底判断只写在这里，去重与条目上限由调用方的 `PagedVideoList` 承担。
@@ -70,6 +73,11 @@ public struct DynamicFeedUseCase: Sendable {
             ? nil
             : remote.nextOffset.map { DynamicFeedCursor(source: cursor.source, offset: $0) }
         return VideoListPage(items: remote.items, nextCursor: next)
+    }
+
+    /// 动态页的关注直播面板在用户打开或刷新时读取一次，关闭后不得沿用结果。
+    package func followedLiveRooms() async throws -> [FollowedLiveRoom] {
+        try await repository.followedLiveRooms()
     }
 
     public func unreadCount() async throws -> Int {

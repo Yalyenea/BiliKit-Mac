@@ -1,13 +1,40 @@
 import AppKit
 import SwiftUI
 
-/// 工具栏正中的搜索框宽度：窗口足够宽时取理想宽度，变窄时随工具栏压缩到最小宽度。
-enum ToolbarSearchFieldLayout {
-    static let minimumWidth: CGFloat = 156
-    static let idealWidth: CGFloat = 420
-    /// 窗口压窄后，分类改用菜单，把宽度留给搜索框和并排的排序、筛选与返回控件。
-    static let compactCategoryWidth: CGFloat = 700
+/// 按主区可用宽度为搜索框与分类留位。
+///
+/// 工具栏按理想宽度决定溢出，只有最小宽度时会整组收进「更多」。
+enum ToolbarSearchFieldLayout: Equatable {
+    case compact, medium, regular
+
     static let compactCategorySpacing: CGFloat = 8
+    /// 分段器会把最长的本地化标题用于每一段。
+    ///
+    /// 超出这份预算时改用菜单，避免排序和筛选进入溢出菜单。
+    static let categoryBudget: CGFloat = 400
+    /// 留出搜索框、菜单和返回控件的空间；宽度充足时再展开五个分类，避免过早挤走搜索框。
+    private static let mediumWidth: CGFloat = 650
+    private static let regularWidth: CGFloat = 1_020
+
+    init(availableWidth: CGFloat) {
+        if availableWidth >= Self.regularWidth {
+            self = .regular
+        } else if availableWidth >= Self.mediumWidth {
+            self = .medium
+        } else {
+            self = .compact
+        }
+    }
+
+    var usesCategoryMenu: Bool { self != .regular }
+
+    var width: CGFloat {
+        switch self {
+        case .compact: 180
+        case .medium: 280
+        case .regular: 320
+        }
+    }
 }
 
 /// 将窗口级搜索命令交给当前挂载的原生搜索框，搜索页尚未挂载时保留一次请求。
@@ -64,7 +91,7 @@ private final class WindowSearchField: NSSearchField {
     }
 }
 
-/// 工具栏正中的搜索框：AppKit `NSSearchField` 加系统联想菜单（`NSTextSuggestionsDelegate`）。
+/// 工具栏中的搜索框：AppKit `NSSearchField` 加系统联想菜单（`NSTextSuggestionsDelegate`）。
 ///
 /// SwiftUI `.searchable` 放在工具栏正中时不显示 `.searchSuggestions`，系统联想菜单只能挂在 AppKit
 /// 文本框上。回车提交与选中联想都交给调用方的搜索路径；联想只在搜索框编辑时由系统按需索取。

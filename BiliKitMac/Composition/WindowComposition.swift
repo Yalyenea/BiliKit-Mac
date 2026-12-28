@@ -28,6 +28,7 @@ final class WindowComposition {
     let browseModel: BrowseViewModel
     let programCatalog: ProgramCatalogModel
     let videoModel: VideoViewModel
+    let livePlayback: LiveStreamPlaybackModel
     let commentsModel: PlaybackCommentsViewModel
     let danmakuModel: DanmakuControlsViewModel
     /// 播放页的分段章节与当前章节；停止播放（`AppPlaybackSession.stop`，关窗也经它）时 reset。
@@ -187,9 +188,15 @@ final class WindowComposition {
             useCase: CommentUseCase(repository: adapters.commentRepository)
         )
         let playerHostOwner = PlayerHostOwner()
+        let livePlayback = LiveStreamPlaybackModel(
+            repository: adapters.liveStreamRepository,
+            playback: adapters.makeLivePlayer(playerHostOwner)
+        )
+        self.livePlayback = livePlayback
         let navigationCoordinator = AppNavigationCoordinator(
             playback: Self.makePlaybackSession(
                 videoModel: videoModel,
+                livePlayback: livePlayback,
                 danmakuModel: danmakuModel,
                 chapterModel: chapterModel,
                 onlineViewerModel: onlineViewerModel,
@@ -448,8 +455,8 @@ final class WindowComposition {
         ]
         revalidationParticipants = AccountRevalidationParticipants(
             entries: windowWide.map { .init(participant: $0, route: nil) }
-                + sources.ordered.compactMap { source in
-                    source.revalidationParticipant.map { .init(participant: $0, route: source.id) }
+                + sources.ordered.flatMap { source in
+                    source.revalidationParticipants.map { .init(participant: $0, route: source.id) }
                 }
         )
         playerContent = adapters.makePlayerContent(
@@ -462,6 +469,7 @@ final class WindowComposition {
                 videoModel: videoModel
             ),
             PlayerWindowContext(
+                livePlayback: livePlayback,
                 imagePipeline: imagePipelineOwner.pipeline,
                 // 与评论里不带时间的视频链接同一导航：换到该视频的播放页，离开侧栏上下文层。
                 openVideo: { [navigationCoordinator] bvid in
@@ -616,6 +624,7 @@ final class WindowComposition {
     /// （还在加载）时，pause 是空操作，拦不住加载完成后的自动起播，也没有可续播的位置。
     private static func makePlaybackSession(
         videoModel: VideoViewModel,
+        livePlayback: LiveStreamPlaybackModel,
         danmakuModel: DanmakuControlsViewModel,
         chapterModel: VideoChapterModel,
         onlineViewerModel: VideoOnlineViewerModel,
@@ -627,9 +636,19 @@ final class WindowComposition {
         return AppPlaybackSession(
             start: { intent in
                 switch intent.target {
+                case .live(let room):
+                    if livePlayback.room == nil {
+                        videoModel.reset()
+                        danmakuModel.reset()
+                        chapterModel.reset()
+                        onlineViewerModel.reset()
+                    }
+                    livePlayback.select(room)
                 case .video:
+                    livePlayback.reset()
                     videoModel.select(intent)
                 case .program(let reference):
+                    livePlayback.reset()
                     videoModel.selectProgram(
                         reference,
                         startSeconds: intent.preferredStartSeconds,
@@ -638,19 +657,23 @@ final class WindowComposition {
                 }
             },
             stop: {
-                videoModel.reset()
+                if livePlayback.room != nil { livePlayback.reset() } else { videoModel.reset() }
                 danmakuModel.reset()
                 chapterModel.reset()
                 onlineViewerModel.reset()
             },
             pauseKeepingPicture: {
-                guard videoModel.isPresenting(timeline.currentTimelineSnapshot) else {
+                guard
+                    livePlayback.phase == .playing
+                        || videoModel.isPresenting(timeline.currentTimelineSnapshot)
+                else {
                     return false
                 }
                 playback.pause()
                 return true
             },
             isPlaying: {
+                if livePlayback.room != nil { return livePlayback.isPlaying }
                 let snapshot = timeline.currentTimelineSnapshot
                 guard videoModel.isPresenting(snapshot) else { return false }
                 return snapshot.state == .playing || snapshot.state == .buffering

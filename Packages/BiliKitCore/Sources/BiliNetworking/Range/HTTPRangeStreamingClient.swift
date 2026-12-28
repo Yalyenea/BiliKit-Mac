@@ -49,7 +49,7 @@ public protocol HTTPRangeStreaming: Sendable {
     ) async throws -> HTTPRangeStreamResult
 }
 
-/// 单来源媒体 Range 流。
+/// 共享 CDN 连接的单来源媒体流，支持按区间读取或有上限的完整对象。
 ///
 /// 响应头在正文放行前完成验证，正文按 URLSession
 /// chunk 交给下游；下游完成一个 chunk 后才恢复上游 task，避免把完整媒体积压在内存。
@@ -61,7 +61,7 @@ public final class HTTPRangeStreamingClient: HTTPRangeStreaming, Sendable {
     /// 整次传输的上限：取 URLSession 原生的七天，开放末尾 Range 随播放持续，分钟级绝对时限会截断它。
     static let resourceTimeout: TimeInterval = 7 * 24 * 60 * 60
 
-    private let transport: URLSessionRangeTransport
+    let transport: URLSessionRangeTransport
     private let urlPolicy = PublicHTTPSURLPolicy()
 
     public convenience init() {
@@ -95,17 +95,20 @@ public final class HTTPRangeStreamingClient: HTTPRangeStreaming, Sendable {
         else {
             throw HTTPRangeResponseError.invalidRangeHeader
         }
+        let validator = HTTPRangeResponseValidator(
+            expectedRange: expectedRange,
+            expectedCompleteLength: expectedCompleteLength,
+            requiresContentLength: requiresContentLength,
+            allowedContentTypes: allowedContentTypes.map { Set($0.map { $0.lowercased() }) }
+        )
         return try await transport.run(
             .rangeGET(url, rangeHeader: rangeHeader, headers: headers),
-            operation: RangeStreamingOperation(
-                validator: HTTPRangeResponseValidator(
-                    expectedRange: expectedRange,
-                    expectedCompleteLength: expectedCompleteLength,
-                    requiresContentLength: requiresContentLength,
-                    allowedContentTypes: allowedContentTypes.map {
-                        Set($0.map { $0.lowercased() })
-                    }
-                ),
+            operation: HTTPBodyStreamingOperation(
+                maximumBytes: expectedRange.length,
+                validate: {
+                    let head = try validator.validate($0)
+                    return (head, head.contentLength)
+                },
                 onResponse: onResponse,
                 onChunk: onChunk
             )
@@ -117,22 +120,23 @@ public final class HTTPRangeStreamingClient: HTTPRangeStreaming, Sendable {
     }
 }
 
-/// 一次流式 Range 请求：验证响应头后逐 chunk 交给下游，下游处理期间挂起上游 task 形成背压。
+/// Range 和有界媒体对象共用的传输操作，验证响应头后逐块交给下游并在回调期间挂起上游。
 ///
 /// 拥有 data task 与结束回调，直到 `finish` 把它们取出：取消 task、解除 transport 登记，再交付唯一
 /// 结果。可变状态只经 `Mutex` 访问；挂起上游与登记回调在同一临界区，task 的恢复、取消与回调在锁外。
-private final class RangeStreamingOperation: URLSessionRangeOperation, Sendable {
+final class HTTPBodyStreamingOperation<Head: Sendable>: URLSessionRangeOperation, Sendable {
     /// 下游回调进行中时暂存的上游字节上限。
     ///
     /// `suspend()` 不保证立即停止已排队的 `didReceive data`，挂起后仍可能到达多个 chunk；
     /// 超过上限才判定失败，避免无界积压。
-    private static let maximumPendingBytes = 4 * 1_024 * 1_024
+    private static var maximumPendingBytes: Int { 4 * 1_024 * 1_024 }
 
     /// 一次请求的 task、结束回调、计数、回调进行中标记与暂存 chunk；只在 `state` 锁内读写。
     private struct State {
         var task: URLSessionDataTask?
         var onFinish: (@Sendable () -> Void)?
         var received: UInt64 = 0
+        var expectedLength: UInt64?
         var responseAccepted = false
         var callbackInFlight = false
         var pendingChunk: Data?
@@ -145,19 +149,20 @@ private final class RangeStreamingOperation: URLSessionRangeOperation, Sendable 
     }
 
     private let state = Mutex(State())
-    private let validator: HTTPRangeResponseValidator
-    private let expectedRange: HTTPByteRange
-    private let onResponse: @Sendable (HTTPRangeStreamResponse) async throws -> Void
+    private let maximumBytes: UInt64
+    private let validate: @Sendable (URLResponse) throws -> (Head, UInt64?)
+    private let onResponse: @Sendable (Head) async throws -> Void
     private let onChunk: @Sendable (Data) async throws -> Void
     private let outcome = OneShotResult<HTTPRangeStreamResult>()
 
     init(
-        validator: HTTPRangeResponseValidator,
-        onResponse: @escaping @Sendable (HTTPRangeStreamResponse) async throws -> Void,
+        maximumBytes: UInt64,
+        validate: @escaping @Sendable (URLResponse) throws -> (Head, UInt64?),
+        onResponse: @escaping @Sendable (Head) async throws -> Void,
         onChunk: @escaping @Sendable (Data) async throws -> Void
     ) {
-        self.validator = validator
-        expectedRange = validator.expectedRange
+        self.maximumBytes = maximumBytes
+        self.validate = validate
         self.onResponse = onResponse
         self.onChunk = onChunk
     }
@@ -195,8 +200,8 @@ private final class RangeStreamingOperation: URLSessionRangeOperation, Sendable 
     ) {
         let disposition = ResponseDispositionHandler(completionHandler)
         do {
-            let validated = try validator.validate(response)
-            guard beginCallback() else {
+            let (validated, length) = try validate(response)
+            guard beginCallback(length: length) else {
                 disposition.call(.cancel)
                 return
             }
@@ -220,21 +225,23 @@ private final class RangeStreamingOperation: URLSessionRangeOperation, Sendable 
         }
     }
 
+    private enum Action {
+        case process(URLSessionDataTask)
+        case queued
+        case fail(HTTPRangeResponseError)
+        case ignore
+    }
+
     func receive(_ data: Data) {
         guard !data.isEmpty else { return }
-        enum Action {
-            case process(URLSessionDataTask)
-            case queued
-            case fail(HTTPRangeResponseError)
-            case ignore
-        }
         let action = state.withLock { state -> Action in
             guard !state.finished, state.responseAccepted else { return .ignore }
             let next = state.received + UInt64(data.count)
-            guard next <= expectedRange.length else {
+            let limit = min(state.expectedLength ?? maximumBytes, maximumBytes)
+            guard next <= limit else {
                 return .fail(
                     .bodyLengthMismatch(
-                        expected: expectedRange.length,
+                        expected: limit,
                         actual: next
                     )
                 )
@@ -322,9 +329,10 @@ private final class RangeStreamingOperation: URLSessionRangeOperation, Sendable 
         }
     }
 
-    private func beginCallback() -> Bool {
+    private func beginCallback(length: UInt64?) -> Bool {
         state.withLock { state in
             guard !state.finished, !state.callbackInFlight else { return false }
+            state.expectedLength = length
             state.callbackInFlight = true
             return true
         }
@@ -340,15 +348,18 @@ private final class RangeStreamingOperation: URLSessionRangeOperation, Sendable 
                 )
             }
             let finalResult: Result<HTTPRangeStreamResult, any Error>
-            switch result {
-            case .success where state.received != expectedRange.length:
+            if case .success = result, let expected = state.expectedLength,
+                state.received != expected
+            {
                 finalResult = .failure(
                     HTTPRangeResponseError.bodyLengthMismatch(
-                        expected: expectedRange.length,
+                        expected: expected,
                         actual: state.received
                     )
                 )
-            default:
+            } else if case .success = result, !state.responseAccepted || state.received == 0 {
+                finalResult = .failure(HTTPRangeResponseError.rejectedBody)
+            } else {
                 finalResult = result
             }
             state.finished = true

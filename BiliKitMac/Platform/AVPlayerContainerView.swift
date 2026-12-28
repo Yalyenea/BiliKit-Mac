@@ -107,7 +107,7 @@ struct AVPlayerContainerView: NSViewRepresentable {
         view.toggleDanmaku = toggleDanmaku
         view.toggleSubtitles = toggleSubtitles
         view.engagementShortcuts = engagementShortcuts
-        view.danmakuComposer = danmakuComposer
+        view.danmakuComposer = keyboardFocusScope == .live ? nil : danmakuComposer
         view.danmakuOverlay.openLinkedVideo = openDanmakuLinkedVideo
         view.setActionMenu(actionMenu, openURL: context.environment.openURL)
         view.setResumeNotice(

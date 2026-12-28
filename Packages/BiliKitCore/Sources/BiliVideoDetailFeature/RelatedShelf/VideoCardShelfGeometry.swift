@@ -6,7 +6,7 @@ struct VideoCardShelfGeometry: Equatable {
     static let regular = Self(
         cardWidth: 224,
         spacing: 16,
-        contentInset: 40,
+        contentInset: CardGridGeometry.video.contentPadding,
         bottomInset: 22,
         headerSpacing: 12
     )

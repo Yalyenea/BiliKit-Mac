@@ -7,7 +7,7 @@ private struct LoopbackResponseAlreadyStartedError: Error {}
 
 /// 向 AVPlayer 暴露最小、会话隔离的 HTTP/1.1 HLS/Range surface。
 ///
-/// Server 只绑定 `127.0.0.1`，要求随机 path 与精确 Host，并对远端媒体强制 Range。
+/// Server 只绑定 `127.0.0.1`，要求随机 path 与精确 Host，点播媒体强制 Range，直播只转发本次清单登记的整段。
 /// `stop` 会原子移除 listener、route、connection 与上游 Task，可安全重复调用；deinit 兜底调用它。
 ///
 /// listener、端口、route、连接与在途 Task 都在 `Mutex` 持有的 `State` 里：登记与移除在锁内完成，
@@ -32,6 +32,7 @@ public final class LoopbackPlaybackServer: Sendable {
         var listener: NWListener?
         var port: NWEndpoint.Port?
         var routes: [String: LoopbackPlaybackResource] = [:]
+        var live: LiveHLSRelay?
         var connections: [ObjectIdentifier: NWConnection] = [:]
         var connectionTasks: [ObjectIdentifier: Task<Void, Never>] = [:]
         var pendingHeaders: [ObjectIdentifier: PendingHeader] = [:]
@@ -141,6 +142,18 @@ public final class LoopbackPlaybackServer: Sendable {
         }
     }
 
+    /// 直播与点播分开会话，直播入口只能解析本次清单里登记的随机分段名，见 SECURITY-MODEL §5。
+    func registerLive(_ relay: LiveHLSRelay) throws -> URL {
+        let entry = try url(for: LiveHLSRelay.entry)
+        try state.withLock { state in
+            guard state.port != nil, state.routes.isEmpty, state.live == nil else {
+                throw LoopbackPlaybackServerError.invalidRemoteSource
+            }
+            state.live = relay
+        }
+        return entry
+    }
+
     /// 把资源登记在本 session token 下；返回 URL 不泄露远端来源。
     public func register(
         _ resource: LoopbackPlaybackResource,
@@ -169,6 +182,7 @@ public final class LoopbackPlaybackServer: Sendable {
             return (url, registration.resource)
         }
         try state.withLock { state in
+            guard state.live == nil else { throw LoopbackPlaybackServerError.invalidRemoteSource }
             for (url, _) in prepared where state.routes[url.path] != nil {
                 throw LoopbackPlaybackServerError.duplicateRoute(url.path)
             }
@@ -213,6 +227,7 @@ public final class LoopbackPlaybackServer: Sendable {
             state.listener = nil
             state.port = nil
             state.routes.removeAll()
+            state.live = nil
             state.connections.removeAll()
             state.connectionTasks.removeAll()
             state.pendingHeaders.removeAll()
@@ -392,9 +407,8 @@ public final class LoopbackPlaybackServer: Sendable {
             sendStatus(404, reason: "Not Found", on: connection)
             return
         }
-        guard
-            let resource = state.withLock({ $0.routes[request.target] })
-        else {
+        let (resource, live) = state.withLock { ($0.routes[request.target], $0.live) }
+        guard resource != nil || live != nil else {
             sendStatus(404, reason: "Not Found", on: connection)
             return
         }
@@ -402,11 +416,12 @@ public final class LoopbackPlaybackServer: Sendable {
         let task = Task { [weak self, weak connection] in
             guard let self, let connection else { return }
             do {
-                try await self.respond(
-                    to: request,
-                    with: resource,
-                    on: connection
-                )
+                if let resource {
+                    try await self.respond(to: request, with: resource, on: connection)
+                } else if let live {
+                    let key = String(request.target.dropFirst(self.sessionToken.count + 2))
+                    try await self.respondLive(to: request, key: key, relay: live, on: connection)
+                }
             } catch is CancellationError {
                 connection.cancel()
             } catch is LoopbackResponseAlreadyStartedError {
@@ -419,7 +434,7 @@ public final class LoopbackPlaybackServer: Sendable {
         // 否则立即取消。
         let accepted = state.withLock { state -> Bool in
             guard state.connections[id] != nil,
-                state.routes[request.target] == resource
+                state.routes[request.target] == resource, state.live === live
             else {
                 return false
             }
@@ -434,7 +449,7 @@ public final class LoopbackPlaybackServer: Sendable {
         }
     }
 
-    private func respond(
+    func respond(
         to request: LoopbackHTTPRequest,
         with resource: LoopbackPlaybackResource,
         on connection: NWConnection
@@ -630,7 +645,7 @@ public final class LoopbackPlaybackServer: Sendable {
     }
 
     /// 下游写入失败说明 AVPlayer 已断开，报告为 `CancellationError`。
-    private static func sendChunk(
+    static func sendChunk(
         _ data: Data,
         on connection: NWConnection
     ) async throws {
@@ -651,7 +666,7 @@ public final class LoopbackPlaybackServer: Sendable {
         try Task.checkCancellation()
     }
 
-    private func sendStatus(
+    func sendStatus(
         _ status: Int,
         reason: String,
         headers: [String: String] = [:],

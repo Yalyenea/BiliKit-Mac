@@ -6,7 +6,7 @@ import Testing
 
 @testable import BiliAPI
 
-/// 固定动态流读取的契约：列表与新动态数都是不签 WBI 的账户读取、本地无凭据时不发请求；还有更多却没给游标时整页
+/// 固定动态流读取的契约：列表、关注直播和新动态数都是不签 WBI 的账户读取、本地无凭据时不发请求；还有更多却没给游标时整页
 /// 失败；折叠项与映射不出的条目不展示但计入原始条数；主体按 major 类型分派、认不出的给浏览器卡片；转发只嵌一层、原动态
 /// 失效时带说明、可用时带自己的评论区；只有普通作者有 MID，大会员状态取作者的 `vip.status`；富文本按节点映射为评论
 /// 正文（显示文字取 `text`，表情、@、视频与外链按评论的同一分类）。
@@ -81,6 +81,67 @@ struct BiliAPIClientDynamicTests {
     }
 
     @Test
+    func followedLiveRoomsUseOnlyTheAccountListAndCanonicalRoomLinks() async throws {
+        let response = #"""
+            {"code":0,"data":{
+              "up_list":[{"uname":"推荐","jump_url":"https://live.bilibili.com/34"}],
+              "live_users":{"items":[
+                {"uname":"  小岛 ","title":"晚间闲聊","face":"//i1.hdslb.com/bfs/face/avatar.jpg","jump_url":"https://live.bilibili.com/61?from=dynamic"},
+                {"uname":"小岛","jump_url":"//live.bilibili.com/61"},
+                {"uname":"山间","jump_url":"//live.bilibili.com/62","face":"https://other.example/bfs/face/a.png"},
+                {"uname":"下播","jump_url":"//live.bilibili.com/63","live_status":0},
+                {"uname":"未关注","jump_url":"//live.bilibili.com/64","is_follow":false},
+                {"uname":"外链","jump_url":"https://live.bilibili.com.example/65"},
+                {"uname":"路径","jump_url":"https://live.bilibili.com/66%2F67"},
+                {"uname":"用户信息","jump_url":"https://user@live.bilibili.com/68"},
+                {"uname":"无效房间","jump_url":"https://live.bilibili.com/0"}
+              ]}
+            }}
+            """#
+        let transport = StubTransport(responses: [jsonResponse(response)])
+        let client = BiliAPIClient(transport: transport, requestAuthorizer: StubAuthorizer())
+
+        let rooms = try await client.followedLiveRooms()
+
+        let request = try #require(transport.capturedRequests().first)
+        #expect(
+            request.url.absoluteString == "https://api.bilibili.com/x/polymer/web-dynamic/v1/portal"
+        )
+        #expect(request.headers["Cookie"] == StubAuthorizer.cookie)
+        #expect(rooms.map(\.name) == ["小岛", "山间"])
+        #expect(
+            rooms.map(\.webPageURL.absoluteString) == [
+                "https://live.bilibili.com/61", "https://live.bilibili.com/62"
+            ]
+        )
+        #expect(rooms.first?.avatarURL?.scheme == "https")
+        #expect(rooms.last?.avatarURL == nil)
+    }
+
+    @Test
+    func emptyLiveListIsDistinctFromAnUnrecognizedResponse() async throws {
+        let transport = StubTransport(responses: [
+            jsonResponse(#"{"code":0,"data":{"live_users":null}}"#),
+            jsonResponse(#"{"code":0,"data":{"live_users":{"items":[]}}}"#),
+            jsonResponse(
+                #"{"code":0,"data":{"live_users":{"items":[{"live_status":0},{"is_follow":false}]}}}"#
+            ),
+            jsonResponse(#"{"code":0,"data":{"up_list":[]}}"#),
+            jsonResponse(#"{"code":0,"data":{"live_users":{"items":[{"unexpected":1}]}}}"#)
+        ])
+        let client = BiliAPIClient(transport: transport, requestAuthorizer: StubAuthorizer())
+        #expect(try await client.followedLiveRooms().isEmpty)
+        #expect(try await client.followedLiveRooms().isEmpty)
+        #expect(try await client.followedLiveRooms().isEmpty)
+        await #expect(throws: BiliAPIError.decodingFailed) {
+            try await client.followedLiveRooms()
+        }
+        await #expect(throws: BiliAPIError.decodingFailed) {
+            try await client.followedLiveRooms()
+        }
+    }
+
+    @Test
     func missingCredentialFailsBeforeAnyRequest() async {
         let transport = StubTransport(responses: [])
         let client = BiliAPIClient(
@@ -97,6 +158,9 @@ struct BiliAPIClientDynamicTests {
         }
         await #expect(throws: BiliAPIError.authorizationRequired) {
             try await client.dynamicUnreadCount()
+        }
+        await #expect(throws: BiliAPIError.authorizationRequired) {
+            try await client.followedLiveRooms()
         }
         #expect(transport.capturedRequests().isEmpty)
     }

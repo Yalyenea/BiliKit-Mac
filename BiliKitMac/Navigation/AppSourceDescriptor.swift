@@ -3,6 +3,23 @@ import BiliBrowseFeature
 import BiliLibraryFeature
 import Foundation
 
+/// 顶栏与侧栏共用的平级来源，也是来源描述（`AppSourceDescriptor`）的 id；case 的声明顺序就是同一侧栏分组内的顺序，
+/// 分组之间的顺序由 `AppSourceGroup` 固定。
+enum AppTab: Hashable, CaseIterable {
+    case search
+    case home
+    case popular
+    case program
+    /// 关注动态与直播，未登录时保留入口并显示登录引导。
+    case dynamic
+    case watchLater
+    case history
+    /// 关注：侧栏「关注」组里「全部关注」与每个分组一行（`AppSidebarSelection.item`），选中的行记在关注会话里。
+    case follows
+    /// 收藏夹：侧栏「收藏夹」组里每个收藏夹一行（`AppSidebarSelection.item`），选中的收藏夹记在收藏夹模型里。
+    case favorites
+}
+
 /// 侧栏把平级来源分成的组；case 的声明顺序就是组在侧栏里的顺序，组内按 `AppTab` 的声明顺序。
 ///
 /// 每个来源在 `AppSources.init` 的穷尽 switch 里必须给出所属的组。组只决定侧栏怎样分段、是否带标题、是否可折叠与
@@ -72,12 +89,14 @@ struct AppSourceDescriptor: Identifiable {
     /// 一次（要求账户的来源已在复核前 `reset`，由复核得出的范围变化重新加载）。可能以同一代次收到多次，按代次
     /// 去重的来源（Browse）只处理一次。
     let synchronizeAccountSession: @MainActor (AccountSessionChange) -> Void
-    /// 绑定本来源的账户复核参与者：只在本来源是当前来源时收到复核结果（`AccountRevalidationParticipants`）。
+    /// 绑定本来源的账户复核参与者。
+    ///
+    /// 动态列表和开播名单各自登记，只在当前来源收到复核结果（`AccountRevalidationParticipants`）。
     ///
     /// 动态、稍后再看、观看历史、关注页与收藏夹的夹内页面复核成功后会加载，不在本页时不能让它在后台读取账户内容。不绑定来源
     /// 的参与者（视频、弹幕、评论、UP 主空间、三个来源共用的 Browse，以及侧栏常驻的收藏夹列表与关注分组）由
     /// `WindowComposition` 另行登记；侧栏的这两组是例外：它们是侧栏行的元数据，窗口已登录就读取（见 SECURITY-MODEL §3）。
-    let revalidationParticipant: (any AccountRevalidationParticipant)?
+    let revalidationParticipants: [any AccountRevalidationParticipant]
     /// 取消本来源自己的请求并丢弃自己的内容（搜索的草稿与热搜、番剧影视目录、动态、稍后再看的列表与条件、观看历史、
     /// 关注的分组、选中的行、条件与列表、收藏夹的列表、选择、条件与夹内内容）。
     ///
@@ -152,7 +171,7 @@ struct AppSources {
                     refreshGeneration: { browseModel.successfulRefreshGeneration(for: .search) },
                     deactivate: {},
                     synchronizeAccountSession: synchronizeBrowse,
-                    revalidationParticipant: nil,
+                    revalidationParticipants: [],
                     reset: {
                         searchSession.reset()
                         trendingSearchModel.reset()
@@ -171,7 +190,7 @@ struct AppSources {
                     },
                     deactivate: {},
                     synchronizeAccountSession: synchronizeBrowse,
-                    revalidationParticipant: nil,
+                    revalidationParticipants: [],
                     // 推荐与热门只有共用的 Browse 工作集，没有自己的内容。
                     reset: {}
                 )
@@ -186,7 +205,7 @@ struct AppSources {
                     refreshGeneration: { browseModel.successfulRefreshGeneration(for: .popular) },
                     deactivate: {},
                     synchronizeAccountSession: synchronizeBrowse,
-                    revalidationParticipant: nil,
+                    revalidationParticipants: [],
                     // 推荐与热门只有共用的 Browse 工作集，没有自己的内容。
                     reset: {}
                 )
@@ -202,19 +221,19 @@ struct AppSources {
                     refreshGeneration: { 0 },
                     deactivate: {},
                     synchronizeAccountSession: { _ in },
-                    revalidationParticipant: nil,
+                    revalidationParticipants: [],
                     reset: programCatalog.reset
                 )
             case .dynamic:
                 AppSourceDescriptor(
                     id: tab,
                     title: "动态",
-                    systemImage: "dot.radiowaves.left.and.right",
+                    systemImage: "rectangle.stack",
                     group: .browse,
                     itemSelection: nil,
                     requiresAccount: true,
                     refreshGeneration: { dynamicModel.successfulReloadGeneration },
-                    deactivate: dynamicModel.deactivateRoute,
+                    deactivate: dynamicSession.deactivateRoute,
                     // 账户变化与 reset 经会话：先丢掉「全部」卡片里上一账户的渲染缓存，再交给列表。
                     synchronizeAccountSession: {
                         dynamicSession.synchronizeAuthenticationSession(
@@ -222,7 +241,7 @@ struct AppSources {
                             isCurrentRoute: $0.isCurrentRoute
                         )
                     },
-                    revalidationParticipant: dynamicModel,
+                    revalidationParticipants: [dynamicModel, dynamicSession.liveRooms],
                     reset: dynamicSession.reset
                 )
             case .watchLater:
@@ -242,7 +261,7 @@ struct AppSources {
                             isCurrentRoute: $0.isCurrentRoute
                         )
                     },
-                    revalidationParticipant: watchLaterModel,
+                    revalidationParticipants: [watchLaterModel],
                     reset: watchLaterSession.reset
                 )
             case .history:
@@ -262,7 +281,7 @@ struct AppSources {
                             isCurrentRoute: $0.isCurrentRoute
                         )
                     },
-                    revalidationParticipant: historySession.model,
+                    revalidationParticipants: [historySession.model],
                     reset: historySession.reset
                 )
             case .follows:
@@ -286,7 +305,7 @@ struct AppSources {
                         )
                         followGroupList.synchronizeAuthenticationSession()
                     },
-                    revalidationParticipant: followSession.model,
+                    revalidationParticipants: [followSession.model],
                     reset: {
                         followSession.reset()
                         followGroupList.reset()
@@ -310,7 +329,7 @@ struct AppSources {
                         favoriteFolders.synchronizeAuthenticationSession()
                         favoriteFolderList.synchronizeAuthenticationSession()
                     },
-                    revalidationParticipant: favoriteFolders,
+                    revalidationParticipants: [favoriteFolders],
                     reset: {
                         favoriteFolders.reset()
                         favoriteFolderList.reset()

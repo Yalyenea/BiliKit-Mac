@@ -45,5 +45,7 @@ private struct StubDynamicFeedRepository: DynamicFeedRepository {
 
     func page(_ cursor: DynamicFeedCursor) async throws -> DynamicFeedRemotePage { page }
 
+    func followedLiveRooms() async throws -> [FollowedLiveRoom] { [] }
+
     func unreadCount() async throws -> Int { 0 }
 }

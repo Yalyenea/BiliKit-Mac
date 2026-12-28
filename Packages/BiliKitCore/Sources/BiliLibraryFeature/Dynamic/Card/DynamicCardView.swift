@@ -205,7 +205,10 @@ private final class DynamicCardBackgroundView: NSView {
     override var wantsUpdateLayer: Bool { true }
 
     override func updateLayer() {
+        // 浅色模式中卡片与页面可能同色，细边界把互动栏和下一条动态的作者分开。
         layer?.backgroundColor = NSColor.controlBackgroundColor.cgColor(for: effectiveAppearance)
+        layer?.borderWidth = DynamicCardGeometry.cardBorderWidth
+        layer?.borderColor = NSColor.separatorColor.cgColor(for: effectiveAppearance)
     }
 
     override func viewDidChangeEffectiveAppearance() {

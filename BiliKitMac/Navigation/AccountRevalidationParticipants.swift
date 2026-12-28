@@ -9,8 +9,8 @@ import BiliAuthFeature
 struct AccountRevalidationParticipants {
     /// 绑定在某个来源上的参与者只在该来源是当前来源时收到复核结果；`route` 为 nil 的参与者总是收到。
     ///
-    /// 绑定关系只来自来源描述的 `revalidationParticipant`。动态、稍后再看、观看历史、关注页与收藏夹的夹内页面复核成功后
-    /// 会加载，即使它没有请求这次复核；不在本页时不能让它在后台读取账户内容。收藏夹列表是例外，按窗口级（`route` 为 nil）
+    /// 绑定关系只来自来源描述的 `revalidationParticipants`。动态、稍后再看、观看历史、关注页与收藏夹的夹内页面复核成功后
+    /// 可能加载，不在本页时不能让它后台读取账户内容。动态的开播名单只重试自己的请求。收藏夹列表按窗口级（`route` 为 nil）
     /// 登记：它是侧栏常驻的行，窗口已登录就读取，复核结果不论当前来源都交给它（见 SECURITY-MODEL §3）。
     struct Entry {
         let participant: any AccountRevalidationParticipant

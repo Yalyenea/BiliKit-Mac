@@ -11,6 +11,7 @@ import SwiftUI
 /// 图片管线——它们属于 App 窗口，经 `NativeVideoGridHostContext` 原样交给网格，App 据此在刷新与账户变化时
 /// 让网格回到顶部。
 public struct RecommendedFeedView: View {
+    @Environment(\.hasTitleBarNavigation) private var hasTitleBarNavigation
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.locale) private var locale
     private let model: BrowseViewModel
@@ -40,7 +41,7 @@ public struct RecommendedFeedView: View {
             value: visualPhase(for: presentation.state)
         )
         .toolbar {
-            ToolbarItem(placement: .primaryAction) {
+            ToolbarItem(placement: hasTitleBarNavigation ? .navigation : .primaryAction) {
                 Button(action: model.refreshRecommendation) {
                     Label(BrowseFeatureStrings.localized("刷新首页推荐"), systemImage: "arrow.clockwise")
                 }

@@ -8,11 +8,13 @@ import SwiftUI
 /// 动态来源的根视图：按会话选中的列表种类显示「全部」的居中单列卡片（`DynamicCardGrid`）或「视频」的视频网格
 /// （`DynamicVideoCard`，卡片菜单与观看历史相同：加入稍后再看）。
 ///
-/// 登录门槛、工具栏（正中是 App 给的「全部／视频／专栏」分段，右侧是刷新）、加载、刷新、显式继续与空态、失败的语义都在资料库共用的视图
+/// 登录门槛、工具栏（正中是 App 给的「全部／视频／专栏」分段，右侧是关注直播与刷新）、加载、刷新、显式继续与空态、失败的语义都在资料库共用的视图
 /// （「视频」经 `LibraryVideoListView`，「全部」经 `LibrarySourceShell` 与 `LibraryListContentView`）。`.task` 在内容出现时
 /// 调用 `loadIfNeeded()`；换种类由会话直接从空列表重新加载。两种网格的卡片种类不同，网格保活按种类区分（App 把种类作为
 /// 内容身份），换种类时网格整块重建。
 public struct DynamicFeedView: View {
+    /// 只把名单内用户选中的房间交给窗口打开。
+    public typealias OpenLiveRoom = (FollowedLiveRoom) -> Void
     /// 点作者：作者的空间。
     public typealias OpenSpace = (VideoOwner) -> Void
     /// 点正文里的链接：评论的链接路由。
@@ -29,9 +31,10 @@ public struct DynamicFeedView: View {
     private let accountState: AccountPresentationState
     private let gridHost: NativeVideoGridHostContext
     private let actions: DynamicCardActions
+    private let onOpenLiveRoom: OpenLiveRoom
     private let onOpenDetail: OpenDetail
     private let onPresentAuthentication: () -> Void
-    /// 工具栏正中的「全部／视频／专栏」分段（App 宿主）。
+    /// 工具栏的「全部／视频／专栏」分类（App 宿主）。
     private let categoryControl: AnyView
 
     /// `onSelectVideo` 是选中视频（「视频」网格的卡片与「全部」卡片里的内嵌视频）的 BVID；`onOpenSpace` 只给有正整数 mid
@@ -41,6 +44,7 @@ public struct DynamicFeedView: View {
         session: DynamicFeedSession,
         accountState: AccountPresentationState,
         gridHost: NativeVideoGridHostContext,
+        onOpenLiveRoom: @escaping OpenLiveRoom,
         onSelectVideo: @escaping (String) -> Void,
         onOpenSpace: @escaping OpenSpace,
         onOpenLink: @escaping OpenLink,
@@ -60,6 +64,7 @@ public struct DynamicFeedView: View {
             openPictures: onOpenPictures,
             setLiked: onSetLiked
         )
+        self.onOpenLiveRoom = onOpenLiveRoom
         self.onOpenDetail = onOpenDetail
         self.onPresentAuthentication = onPresentAuthentication
         self.categoryControl = categoryControl
@@ -77,12 +82,23 @@ public struct DynamicFeedView: View {
                 gridHost: gridHost,
                 onSelect: actions.openPlayback,
                 onPresentAuthentication: onPresentAuthentication,
+                toolbarControls: liveRoomsButton,
                 categoryControl: categoryControl
             )
         case .all, .article:
             // 专栏与「全部」同一种卡片列表：专栏卡片点开进详情页的阅读栏。
             allDynamics
         }
+    }
+
+    private var liveRoomsButton: AnyView {
+        AnyView(
+            FollowedLiveRoomsButton(
+                model: session.liveRooms,
+                imageLoader: gridHost.imageLoader,
+                onOpen: onOpenLiveRoom
+            )
+        )
     }
 
     private var allDynamics: some View {
@@ -93,7 +109,7 @@ public struct DynamicFeedView: View {
             signInTitle: text.signInTitle,
             signInDescription: text.signInDescription,
             onPresentAuthentication: onPresentAuthentication,
-            toolbarControls: nil,
+            toolbarControls: liveRoomsButton,
             categoryControl: categoryControl,
             isBusy: { model.isBusy },
             refresh: model.reload,

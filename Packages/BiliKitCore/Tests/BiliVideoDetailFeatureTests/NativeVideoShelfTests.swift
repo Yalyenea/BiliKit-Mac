@@ -12,23 +12,23 @@ struct NativeVideoShelfTests {
     @Test
     @MainActor
     func pagingGeometryPreservesPeekAndNarrowWindowCapacity() {
-        #expect(VideoCardShelfGeometry.regular.pageCapacity(viewportWidth: 784) == 3)
+        #expect(VideoCardShelfGeometry.regular.pageCapacity(viewportWidth: 752) == 3)
         #expect(VideoCardShelfGeometry.regular.pageCapacity(viewportWidth: 260) == 1)
         #expect(VideoCardShelfGeometry.regular.offset(for: 3) == 720)
         #expect(VideoCardShelfGeometry.regular.nearestIndex(offset: 370, itemCount: 8) == 2)
         #expect(VideoCardShelfGeometry.regular.documentWidth(itemCount: 0) == 0)
-        #expect(VideoCardShelfGeometry.regular.documentWidth(itemCount: 3) == 784)
+        #expect(VideoCardShelfGeometry.regular.documentWidth(itemCount: 3) == 752)
     }
 
     @Test(arguments: [
         // 三张完整卡片之外还露出第四张的一截：翻页只算完整的 3 张，骨架画 4 张。
-        (width: CGFloat(784), count: 4),
+        (width: CGFloat(752), count: 4),
         // 第四张的右缘恰好落在可见右缘。
-        (width: 984, count: 4),
+        (width: 968, count: 4),
         (width: 1_200, count: 5),
         (width: 2_560, count: 11),
         // 窄窗口、零宽与非有限宽度至少画一张。
-        (width: 260, count: 1),
+        (width: 248, count: 1),
         (width: 0, count: 1),
         (width: .infinity, count: 1),
         (width: .nan, count: 1)

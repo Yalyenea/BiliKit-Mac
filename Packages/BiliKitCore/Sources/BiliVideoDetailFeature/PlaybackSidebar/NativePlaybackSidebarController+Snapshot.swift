@@ -86,11 +86,9 @@ extension NativePlaybackSidebarController {
             }
         }
         let generation = snapshots.beginApplication()
-        let updatesLayoutBeforeSnapshot = strategy == .appendComments
-        if updatesLayoutBeforeSnapshot {
-            updateLayoutEntries(invalidating: changedItemIDs)
-            collectionView.layoutSubtreeIfNeeded()
-        }
+        // 与网格一样先交给布局，再交给数据源。整体换成较短的列表时，AppKit 在 apply 返回前就会询问新行的布局。
+        updateLayoutEntries(invalidating: changedItemIDs)
+        if strategy == .appendComments { collectionView.layoutSubtreeIfNeeded() }
         let completion = { [weak self] in
             guard let self else { return }
             self.snapshots.finishApplication()
@@ -100,9 +98,6 @@ extension NativePlaybackSidebarController {
                     self.scheduleNextCommentsPageIfNeeded()
                 }
                 return
-            }
-            if !updatesLayoutBeforeSnapshot {
-                self.updateLayoutEntries(invalidating: changedItemIDs)
             }
             self.completeCollectionUpdate(anchor: anchor)
         }

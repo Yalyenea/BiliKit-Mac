@@ -60,6 +60,7 @@ struct AccountReadAuthorizationCompositionTests {
                 "/x/polymer/web-dynamic/v1/feed/all",
                 "/x/polymer/web-dynamic/v1/feed/space",
                 "/x/polymer/web-dynamic/v1/feed/all/update",
+                "/x/polymer/web-dynamic/v1/portal",
                 "/x/polymer/web-dynamic/v1/detail",
                 "/x/article/view",
                 "/x/polymer/web-dynamic/v1/opus/detail",

@@ -6,8 +6,10 @@ import Foundation
 /// 在 BiliVideoCollectionUI。组合布局的一节与近尾判断依赖 AppKit，由 BiliVideoCollectionUI 在扩展里按同一组参数实现；
 /// 公式只写在这里，各实例只给取值。
 package struct CardGridGeometry: Sendable {
-    /// 首行之上的内容边距；各种卡片都贴着顶边（顶部附加视图与工具栏留白另算），所以不按实例变化。
-    package static let topContentPadding: CGFloat = 0
+    /// 第一排卡片与工具栏之间留出间距。
+    ///
+    /// 宿主附加头部另计，骨架和原生网格共用。
+    package static let topContentPadding: CGFloat = 16
 
     /// 左、右与底边的内容边距。
     package let contentPadding: CGFloat

@@ -23,7 +23,7 @@ public final class PreparedPlaybackAsset: Sendable {
     public let url: URL
     private let server: LoopbackPlaybackServer
 
-    fileprivate init(
+    init(
         url: URL,
         server: LoopbackPlaybackServer
     ) {
