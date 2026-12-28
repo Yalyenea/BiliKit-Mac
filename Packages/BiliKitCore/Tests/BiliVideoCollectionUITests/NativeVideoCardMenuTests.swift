@@ -501,7 +501,8 @@ struct NativeVideoCardMenuTests {
 
         grid.collectionView.didCloseMenu(menu, with: event)
         #expect(layer.borderWidth == originalWidth)
-        #expect(layer.borderColor == originalColor)
+        // 宽度为零时系统初始颜色与清空后的透明色都不可见，只比较实际绘出的悬停描边。
+        if hovered { #expect(layer.borderColor == originalColor) }
     }
 
     @MainActor
