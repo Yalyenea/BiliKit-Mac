@@ -1,34 +1,39 @@
-/// `CostBoundedLRUCache` 的单项与总成本上限；成本的单位由调用方决定（字节，或每项记 1 的条数）。
-package struct CostBoundedLRUCacheLimits: Sendable, Equatable {
+/// `CostBoundedLRUCache` 的单项、总成本与条数上限；成本的单位由调用方决定（字节，或每项记 1 的条数）。
+public struct CostBoundedLRUCacheLimits: Sendable, Equatable {
     /// 单项成本上限；超过它的值不进入缓存。
     package let maximumItemCost: Int
     /// 全部条目的成本合计上限；不小于单项上限，所以任何合格的单项都放得进空缓存。
     package let maximumTotalCost: Int
 
-    package init(maximumItemCost: Int, maximumTotalCost: Int) {
+    /// 以字节计费时还可限制数量，避免许多小图和地址占满条目表。
+    package let maximumCount: Int
+
+    public init(maximumItemCost: Int, maximumTotalCost: Int, maximumCount: Int = .max) {
+        precondition(maximumCount > 0)
         precondition(maximumItemCost > 0)
         precondition(maximumTotalCost >= maximumItemCost)
         self.maximumItemCost = maximumItemCost
         self.maximumTotalCost = maximumTotalCost
+        self.maximumCount = maximumCount
     }
 }
 
 /// 按成本有界的 LRU 内存缓存：每项带一个非负成本，总成本放不下新值时从最久未用的一项开始淘汰。
 ///
-/// 弹幕纹理（按像素字节）与播放侧栏行高（每项记 1，总上限即条数上限）共用这一实现，不各自维护链表。
+/// 窗口图片、弹幕纹理（按字节）与播放侧栏行高（每项记 1）共用这一实现，不各自维护链表。
 /// 拥有条目、最近使用顺序与成本合计；不拥有成本的含义与上限取值（由调用方给出），也不监听系统内存压力：
 /// 需要时由持有它的 owner 调用 `removeAll()`。
 ///
 /// 不变量：
-/// - `totalCost` 恒等于缓存中各项成本之和，且不超过 `limits.maximumTotalCost`；
+/// - `totalCost` 恒等于缓存中各项成本之和，总成本和条目数均不超过各自上限；
 /// - 成本超过 `limits.maximumItemCost` 的值从不进入缓存，也不挤掉已有条目；
 /// - 淘汰只发生在 `insert` 里，顺序只由 `value(for:)` 与 `insert` 的调用顺序决定（二者都把该项记为
 ///   最近使用）。不用 `NSCache`：它在调用方不知情时、按不保证的顺序淘汰，调用方无法依赖“刚放进去的
 ///   值在下一次 `insert` 之前一定取得到”，测试也无法固定淘汰结果。
 ///
-/// 只在 MainActor 上使用，自身不加锁。
-@MainActor
-package final class CostBoundedLRUCache<Key: Hashable, Value> {
+/// 实例不跨隔离域传递。界面与弹幕由 MainActor 独占，图片管线由同一把 Mutex 保护全部读写，
+/// 包括会更新最近使用顺序的查询。缓存自身不加锁。
+public final class CostBoundedLRUCache<Key: Hashable, Value> {
     /// 最近使用顺序的双向链表节点：`previous` 弱引用，避免相邻节点互相强引用成环；强引用来自
     /// `entries` 与 `next` 链。
     private final class Node {
@@ -46,19 +51,19 @@ package final class CostBoundedLRUCache<Key: Hashable, Value> {
     }
 
     package let limits: CostBoundedLRUCacheLimits
-    package private(set) var totalCost = 0
+    public private(set) var totalCost = 0
     private var entries: [Key: Node] = [:]
     private var mostRecentlyUsed: Node?
     private var leastRecentlyUsed: Node?
 
-    package init(limits: CostBoundedLRUCacheLimits) {
+    public init(limits: CostBoundedLRUCacheLimits) {
         self.limits = limits
     }
 
-    package var count: Int { entries.count }
+    public var count: Int { entries.count }
 
     /// 命中时把该项记为最近使用。
-    package func value(for key: Key) -> Value? {
+    public func value(for key: Key) -> Value? {
         guard let node = entries[key] else { return nil }
         moveToFront(node)
         return node.value
@@ -69,13 +74,15 @@ package final class CostBoundedLRUCache<Key: Hashable, Value> {
     /// 成本超过单项上限时返回 false，已有的同 key 条目与其他条目都保持原样。否则先移除同 key 的旧值，
     /// 再从最久未用的一项开始淘汰，直到放得下。按条数计时 `cost` 用默认的 1。
     @discardableResult
-    package func insert(_ value: Value, cost: Int = 1, for key: Key) -> Bool {
+    public func insert(_ value: Value, cost: Int = 1, for key: Key) -> Bool {
         precondition(cost >= 0)
         guard cost <= limits.maximumItemCost else { return false }
         if let existing = entries[key] {
             remove(existing)
         }
-        while totalCost + cost > limits.maximumTotalCost, let oldest = leastRecentlyUsed {
+        while entries.count >= limits.maximumCount || cost > limits.maximumTotalCost - totalCost,
+            let oldest = leastRecentlyUsed
+        {
             remove(oldest)
         }
         let node = Node(key: key, value: value, cost: cost)
@@ -85,7 +92,7 @@ package final class CostBoundedLRUCache<Key: Hashable, Value> {
         return true
     }
 
-    package func removeAll() {
+    public func removeAll() {
         entries.removeAll(keepingCapacity: false)
         mostRecentlyUsed = nil
         leastRecentlyUsed = nil

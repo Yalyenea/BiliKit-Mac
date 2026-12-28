@@ -97,7 +97,7 @@ enum NativeVideoImageVariant: Hashable, Sendable {
         case .articlePicture:
             // 阅读栏请求的已是按显示尺寸缩小的图（宽不超过 1216 像素），这里只挡住极长的长图：高宽比 2.8 以内的按请求
             // 原样解码，更长的长边缩到 3400、略软。取 3400 让满栏宽的图解码后（1216 × 3400 × 4 字节约 15.8 MiB）仍在
-            // 窗口缓存的单项上限（64 MiB 的 1/4）以内，回到视野与重排时缓存命中；按评论格子的 1024 解码时，竖幅截图在
+            // 窗口缓存的单项上限（16 MiB）以内，回到视野与重排时缓存命中；按评论格子的 1024 解码时，竖幅截图在
             // 阅读栏里会放大两倍多。
             3_400
         case .trendingSearchIcon:
@@ -127,7 +127,7 @@ struct NativeVideoImageKey: Hashable, Sendable {
     let variant: NativeVideoImageVariant
 }
 
-/// 原生界面远端图片的加载与解码缓存：同一 URL 与 variant 的并发请求合并为一次下载。
+/// 原生界面远端图片的加载与解码缓存：同一 URL 与 variant 的并发请求合并下载和解码。
 ///
 /// 拥有无 Cookie 的 ephemeral session、做响应校验与大小上限的 session delegate、内存缓存与在途下载
 /// Task；不拥有显示与动图播放（交给视图层）。`shutdown()` 先取消在途 Task 并唤醒等待者，再经
@@ -136,7 +136,7 @@ struct NativeVideoImageKey: Hashable, Sendable {
 /// 由 `NativeVideoImagePipelineOwner` 持有：每个窗口一个，Now Playing 封面一个。请求来源、
 /// 响应校验与缓存规则见 SECURITY-MODEL §4。
 final class NativeVideoImagePipeline: Sendable {
-    /// 同一个键的一次在途下载：请求序号 `id`、网络 Task 与等待者表。
+    /// 同一个键的一次在途加载（包括缩略图重新解码）：请求序号 `id`、加载 Task 与等待者表。
     ///
     /// Task 在锁外创建后才挂上，因此可能暂时为 nil；最后一个等待者取消时移除本项并取消 Task。
     /// 每个等待者各持一个 `OneShotResult`（它只允许一个等待方），完成、取消或关闭时逐个交付。
@@ -155,7 +155,7 @@ final class NativeVideoImagePipeline: Sendable {
     /// 完成方不再唤醒任何等待者，取消方什么也不做。`isShutdown` 置位后不再查缓存、不再新建请求，
     /// 迟到的结果也不写回缓存。
     private struct State {
-        var cache: NativeVideoImageCache
+        let cache: NativeVideoImageCache
         var inFlight: [NativeVideoImageKey: InFlight] = [:]
         var nextRequestID: UInt64 = 0
         var nextWaiterID: UInt64 = 0
@@ -169,7 +169,7 @@ final class NativeVideoImagePipeline: Sendable {
             requestID: UInt64,
             waiterID: UInt64,
             Waiter,
-            startsNetwork: Bool
+            startsRequest: Bool
         )
     }
 
@@ -229,8 +229,8 @@ final class NativeVideoImagePipeline: Sendable {
                 origin: .memoryCache,
                 animation: animation
             )
-        case .request(let requestID, let waiterID, let waiter, let startsNetwork):
-            if startsNetwork {
+        case .request(let requestID, let waiterID, let waiter, let startsRequest):
+            if startsRequest {
                 startRequest(key: key, requestID: requestID)
             }
             // 等待者只以 `.success` 交付（取消与关闭交付 nil），`try?` 不会吞掉真实错误。
@@ -285,7 +285,7 @@ final class NativeVideoImagePipeline: Sendable {
         ).data
     }
 
-    /// 系统内存压力时清空已解码的缓存；在途请求照常完成并写回，之后的请求照常进行。
+    /// 系统内存压力时清空解码图和缩略图数据；在途请求照常完成并写回，之后的请求照常进行。
     func discardCachedImages() {
         state.withLock { state in
             guard !state.isShutdown else { return }
@@ -350,21 +350,40 @@ final class NativeVideoImagePipeline: Sendable {
         return NativeAnimatedImagePolicy.animation(from: data, source: source)
     }
 
-    private func loadNetworkImage(
-        for key: NativeVideoImageKey
+    private func loadImage(
+        for key: NativeVideoImageKey,
+        requestID: UInt64
     ) async -> NativeVideoImageLoadResult? {
         do {
-            let data = try await fetchData(
-                for: key.url,
-                maximumBytes: key.variant.maximumResponseBytes
-            )
-            guard
-                !Task.isCancelled,
-                let image = Self.decodeImage(data, variant: key.variant)
+            try Task.checkCancellation()
+            let thumbnail = state.withLock { $0.cache.thumbnail(for: key) }
+            let data: Data
+            if let thumbnail {
+                data = thumbnail
+            } else {
+                data = try await fetchData(
+                    for: key.url,
+                    maximumBytes: key.variant.maximumResponseBytes
+                )
+            }
+            guard !Task.isCancelled, let image = Self.decodeImage(data, variant: key.variant)
             else { return nil }
             let animation = Self.decodeAnimation(data, variant: key.variant)
-            guard store(image, animation: animation, for: key) else { return nil }
-            return NativeVideoImageLoadResult(image: image, origin: .network, animation: animation)
+            // 等待者可能在解码期间已经离开，旧任务不得覆盖同一地址的新请求或在关闭后给缓存回填数据。
+            return state.withLock { state in
+                guard state.inFlight[key]?.id == requestID else { return nil }
+                state.cache.insert(
+                    image,
+                    animation: animation,
+                    for: key,
+                    source: thumbnail == nil ? data : nil
+                )
+                return NativeVideoImageLoadResult(
+                    image: image,
+                    origin: thumbnail == nil ? .network : .memoryCache,
+                    animation: animation
+                )
+            }
         } catch {
             return nil
         }
@@ -386,7 +405,7 @@ final class NativeVideoImagePipeline: Sendable {
                     requestID: existing.id,
                     waiterID: waiterID,
                     waiter,
-                    startsNetwork: false
+                    startsRequest: false
                 )
             }
             state.nextRequestID &+= 1
@@ -400,16 +419,16 @@ final class NativeVideoImagePipeline: Sendable {
                 requestID: requestID,
                 waiterID: waiterID,
                 waiter,
-                startsNetwork: true
+                startsRequest: true
             )
         }
     }
 
-    /// 在锁外创建网络 Task；请求已被取消或关闭时立即取消刚创建的 Task。
+    /// 在锁外创建取图 Task；请求已被取消或关闭时立即取消刚创建的 Task。
     private func startRequest(key: NativeVideoImageKey, requestID: UInt64) {
         let task = Task { [weak self] in
             guard let self else { return }
-            let result = await loadNetworkImage(for: key)
+            let result = await loadImage(for: key, requestID: requestID)
             finishRequest(key: key, requestID: requestID, result: result)
         }
         let isAttached = state.withLock { state in
@@ -461,17 +480,5 @@ final class NativeVideoImagePipeline: Sendable {
             return Array(request.waiters.values)
         }
         for waiter in waiters { waiter.resolve(.success(result)) }
-    }
-
-    private func store(
-        _ image: CGImage,
-        animation: NativeAnimatedImage?,
-        for key: NativeVideoImageKey
-    ) -> Bool {
-        state.withLock { state in
-            guard !state.isShutdown else { return false }
-            state.cache.insert(image, animation: animation, for: key)
-            return true
-        }
     }
 }

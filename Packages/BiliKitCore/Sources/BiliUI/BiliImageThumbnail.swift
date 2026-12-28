@@ -62,20 +62,33 @@ public enum BiliImageThumbnail {
             width: BiliAvatarImageSize.largePixelSide,
             height: BiliAvatarImageSize.largePixelSide
         )
+
+        fileprivate var pathSuffix: String { "@\(width)w_\(height)h_1c.webp" }
+    }
+
+    private static let cardSuffixes = [Size.videoCover, .programPoster, .avatar].map(\.pathSuffix)
+
+    /// 窗口缩略图缓存只保留公开 CDN 上常用的卡片规格。
+    ///
+    /// 图片来源和解码仍由管线校验，见 SECURITY-MODEL §4。
+    public static func isCardThumbnail(_ url: URL) -> Bool {
+        guard isPlainCDNAddress(url) else { return false }
+        let file = url.lastPathComponent
+        return cardSuffixes.contains { file.hasSuffix($0) }
     }
 
     public static func url(_ url: URL?, size: Size) -> URL? {
-        guard let url,
-            let host = url.host?.lowercased(),
-            host == "hdslb.com" || host.hasSuffix(".hdslb.com"),
-            url.query == nil,
-            url.fragment == nil,
-            !url.path.contains("@")
-        else {
-            return url
-        }
+        guard let url, isPlainCDNAddress(url), !url.path.contains("@") else { return url }
         var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
-        components?.path += "@\(size.width)w_\(size.height)h_1c.webp"
+        components?.path += size.pathSuffix
         return components?.url ?? url
+    }
+
+    /// 查询参数或片段会改变地址含义，其他域名不套用 B 站的缩略规则，见 SECURITY-MODEL §4。
+    private static func isPlainCDNAddress(_ url: URL) -> Bool {
+        guard url.query == nil, url.fragment == nil, let host = url.host?.lowercased() else {
+            return false
+        }
+        return host == "hdslb.com" || host.hasSuffix(".hdslb.com")
     }
 }

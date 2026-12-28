@@ -380,7 +380,9 @@ layer 挂在时钟层下，由 item timebase 直接驱动；哪些弹幕在屏�
 - 空间顶部浮动的一行（返回按钮与空间内搜索框）不随列表滚动；搜索框是 AppKit `NSSearchField`：SwiftUI `.searchable`
   只能放进窗口工具栏，放不进侧栏的上下文层。只在回车或清空时提交，提交后放下焦点，空格与方向键回到播放器快捷键。
 - 图片由窗口级匿名、有界的 `NativeVideoImagePipeline` 加载（Now Playing 封面另有进程级实例）；cell 离屏、复用
-  和 teardown 取消等待者，缓存上界只在 `NativeVideoImageCacheLimits`。缓存之外只有卡片自己正显示的图，以及保活的
+  和 teardown 取消等待者，缓存上界只在 `NativeVideoImageCacheLimits`。解码图和小缩略图分别使用
+  `CostBoundedLRUCache`，命中后者时复用在途请求表合并解码。缓存实例只由持有者访问，界面与弹幕在 MainActor 上使用，
+  图片管线在同一把锁内读写，网络和解码放在锁外。缓存之外只有卡片自己正显示的图，以及保活的
   网格摘下时替视野内卡片留住的那一份（每个网格以一屏的卡片数为界）。
 - 评论图片预览的图片区是 AppKit `NSScrollView`：SwiftUI 没有现成的“触控板双指缩放 + 两指平移 + 回弹”容器。
 - 评论图片预览由铺满父窗口的子窗口面板承载，父窗口是被点开的格子所在的窗口（AVKit detached 全屏时仍是主窗口）。

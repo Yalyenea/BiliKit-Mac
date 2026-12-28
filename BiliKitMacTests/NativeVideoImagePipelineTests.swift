@@ -90,7 +90,7 @@ struct NativeVideoImagePipelineTests {
         let url = try #require(URL(string: "https://i0.hdslb.com/bfs/new_dyn/a.gif"))
         let key = NativeVideoImageKey(url: url, variant: .commentPicture)
         let animation = NativeAnimatedImage(data: Data(count: 100))
-        var cache = NativeVideoImageCache(limits: .init(countLimit: 4, costLimit: 1_024))
+        let cache = NativeVideoImageCache(limits: .init(countLimit: 4, costLimit: 1_024))
 
         cache.insert(image, animation: animation, for: key)
 
@@ -104,7 +104,7 @@ struct NativeVideoImagePipelineTests {
         let small = try #require(Self.makeImage())
         let smallCost = small.bytesPerRow * small.height
         let limits = NativeVideoImageCacheLimits(countLimit: 4, costLimit: smallCost * 8)
-        var cache = NativeVideoImageCache(limits: limits)
+        let cache = NativeVideoImageCache(limits: limits)
         let smallKey = try Self.key("small.png", variant: .commentPicturePreview)
         let largeKey = try Self.key("large.png", variant: .commentPicturePreview)
         cache.insert(small, animation: nil, for: smallKey)
@@ -138,7 +138,7 @@ struct NativeVideoImagePipelineTests {
         #expect(NativeVideoImagePipeline.acceptsExpectedLength(8, maximumBytes: 8))
         #expect(!NativeVideoImagePipeline.acceptsExpectedLength(9, maximumBytes: 8))
 
-        var countBoundCache = NativeVideoImageCache(limits: .init(countLimit: 2, costLimit: 1_024))
+        let countBoundCache = NativeVideoImageCache(limits: .init(countLimit: 2, costLimit: 1_024))
         let image = try #require(Self.makeImage(width: 4, height: 4))
         try countBoundCache.insert(image, animation: nil, for: Self.key("1"))
         try countBoundCache.insert(image, animation: nil, for: Self.key("2"))
@@ -148,7 +148,7 @@ struct NativeVideoImagePipelineTests {
 
         // 总上限恰好放下 4 张、单项上限恰好放下 1 张：第 5 张入缓存后按成本淘汰最久未用的那张。
         let imageCost = image.bytesPerRow * image.height
-        var costBoundCache = NativeVideoImageCache(
+        let costBoundCache = NativeVideoImageCache(
             limits: .init(countLimit: 10, costLimit: imageCost * 4)
         )
         for name in ["a", "b", "c", "d", "e"] {
@@ -158,6 +158,45 @@ struct NativeVideoImagePipelineTests {
         #expect(costBoundCache.count == 4)
         #expect(try costBoundCache.image(for: Self.key("a")) == nil)
         #expect(try costBoundCache.image(for: Self.key("b")) != nil)
+    }
+
+    @Test
+    func evictedThumbnailsCanBeDecodedAgainUntilMemoryPressure() throws {
+        let cover = try Self.key("cover.jpg@640w_360h_1c.webp")
+        let other = try Self.key("photo.jpg@640w_360h_1c.webp", variant: .commentPicturePreview)
+        let image = try #require(Self.makeSplitImage(width: 64, height: 64))
+        let data = try #require(Self.encode(image, as: .png))
+        let bytes = image.bytesPerRow * image.height
+        let cache = NativeVideoImageCache(
+            limits: .init(countLimit: 1, costLimit: bytes * 4, keepsThumbnails: true)
+        )
+
+        cache.insert(image, animation: nil, for: cover, source: data)
+        cache.insert(image, animation: nil, for: other, source: data)
+        #expect(cache.image(for: cover) == nil)
+        let source = cache.thumbnail(for: cover)
+        let compressed = try #require(source)
+        #expect(
+            NativeVideoImagePipeline.decodeImage(compressed, variant: .cover)?.width == image.width
+        )
+        #expect(cache.thumbnail(for: other) == nil)
+        #expect(cache.totalCost == bytes + data.count)
+
+        for excluded in [
+            try Self.key("full.jpg"),
+            try Self.key("profile@home.jpg"),
+            try Self.key("cover.jpg@640w_360h_1c.webp?size=small"),
+            try Self.key("cover.jpg@640w_360h_1c.webp#preview"),
+            try Self.key("large.jpg@1920w_1080h_1c.webp")
+        ] {
+            cache.insert(image, animation: nil, for: excluded, source: data)
+            #expect(cache.thumbnail(for: excluded) == nil)
+        }
+
+        cache.removeAll()
+        #expect(cache.thumbnail(for: cover) == nil)
+        #expect(cache.count == 0)
+        #expect(cache.totalCost == 0)
     }
 
     @Test
@@ -176,7 +215,7 @@ struct NativeVideoImagePipelineTests {
         #expect(commentPictureKey != commentPreviewKey)
         let cover = try #require(Self.makeImage(width: 8, height: 4))
         let avatar = try #require(Self.makeImage(width: 4, height: 4))
-        var cache = NativeVideoImageCache(limits: .init(countLimit: 2, costLimit: 1_024))
+        let cache = NativeVideoImageCache(limits: .init(countLimit: 2, costLimit: 1_024))
 
         cache.insert(cover, animation: nil, for: coverKey)
         cache.insert(avatar, animation: nil, for: avatarKey)
